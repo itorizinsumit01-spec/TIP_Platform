@@ -1,0 +1,5 @@
+{"query_status":"ok","data":[
+ {"id":"10","ioc":"45.61.136.7:443","ioc_type":"ip:port","threat_type":"botnet_cc","malware_printable":"Cobalt Strike","confidence_level":100,"first_seen":"2026-12-18 09:00:00 UTC","tags":["cs"]},
+ {"id":"11","ioc":"c2.evil-example.com","ioc_type":"domain","threat_type":"botnet_cc","malware_printable":"Dridex","confidence_level":50,"first_seen":"2026-12-18 09:00:00 UTC","tags":null},
+ {"id":"12","ioc":"http://c2.evil-example.com/gate.php","ioc_type":"url","threat_type":"botnet_cc","malware_printable":"Dridex","confidence_level":50,"first_seen":"2026-12-18 09:00:00 UTC","tags":null},
+ {"id":"13","ioc":"b325c92fa540edeb89b95dbfd4400c1cb33599c66859a87aead820e568a2ebe7","ioc_type":"sha256_hash","threat_type":"payload","malware_printable":"Dridex","confidence_level":75,"first_seen":"2026-12-18 09:00:00 UTC","tags":null}]}

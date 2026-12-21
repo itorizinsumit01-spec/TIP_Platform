@@ -1,0 +1,25 @@
+# One worker only: it owns the collector schedule, alerts, integrations and retention.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: {{ .Release.Name }}-worker, labels: { app: tip, role: worker } }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: tip, role: worker, release: {{ .Release.Name }} } }
+  template:
+    metadata: { labels: { app: tip, role: worker, release: {{ .Release.Name }} } }
+    spec:
+      securityContext: { fsGroup: 10001 }
+      containers:
+        - name: worker
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [worker]
+          env:
+{{ include "tip.env" . | indent 12 }}
+          {{ include "tip.security" . | nindent 10 }}
+          resources: {{ toYaml .Values.resources.worker | nindent 12 }}
+          volumeMounts: [ { name: data, mountPath: /data }, { name: tmp, mountPath: /tmp } ]
+      volumes:
+        - { name: data, persistentVolumeClaim: { claimName: {{ .Release.Name }}-data } }
+        - { name: tmp, emptyDir: {} }

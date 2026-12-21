@@ -1,0 +1,3 @@
+https://evil-login.example.net/bank/login.php
+hxxps://phish[.]test-site.org/a
+http://10.1.1.1/x

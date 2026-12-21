@@ -1,0 +1,4 @@
+secure-metro-login.com
+bank-verify.xyz
+localhost
+bad domain

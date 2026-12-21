@@ -1,0 +1,8 @@
+{
+  "name": "tip-dashboard",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": { "build": "./build.sh" },
+  "dependencies": { "react": "^19.0.0", "react-dom": "^19.0.0" },
+  "devDependencies": { "esbuild": "^0.25.0" }
+}

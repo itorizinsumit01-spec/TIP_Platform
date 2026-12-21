@@ -1,0 +1,19 @@
+groups:
+  - name: tip
+    rules:
+      - alert: TipCollectorFailing
+        expr: tip_collector_health == 0
+        for: 15m
+        annotations: { summary: "Collector {{ $labels.source }} is failing" }
+      - alert: TipDataStale
+        expr: tip_collector_last_success_age_seconds > 21600 and tip_collector_health >= 0
+        for: 10m
+        annotations: { summary: "No fresh data from {{ $labels.source }} for over 6 hours" }
+      - alert: TipDiskLow
+        expr: tip_data_disk_free_bytes < 5e9
+        for: 10m
+        annotations: { summary: "Less than 5 GB free on the TIP data volume" }
+      - alert: TipDown
+        expr: up{job="tip"} == 0
+        for: 5m
+        annotations: { summary: "TIP is not responding" }

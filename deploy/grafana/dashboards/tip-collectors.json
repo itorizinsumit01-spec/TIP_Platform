@@ -1,0 +1,258 @@
+{
+ "title": "TIP collector health",
+ "uid": "tip-collectors",
+ "schemaVersion": 39,
+ "version": 1,
+ "refresh": "30s",
+ "time": {
+  "from": "now-24h",
+  "to": "now"
+ },
+ "tags": [
+  "tip"
+ ],
+ "panels": [
+  {
+   "id": 1,
+   "title": "Collector health",
+   "type": "stat",
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 24,
+    "h": 6
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": null
+   },
+   "targets": [
+    {
+     "expr": "tip_collector_health",
+     "legendFormat": "{{source}}",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "2": {
+         "text": "Healthy",
+         "color": "green"
+        },
+        "1": {
+         "text": "Attention",
+         "color": "orange"
+        },
+        "0": {
+         "text": "Failing",
+         "color": "red"
+        },
+        "-1": {
+         "text": "Disabled",
+         "color": "gray"
+        }
+       }
+      }
+     ]
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 2,
+   "title": "Data freshness (time since last success)",
+   "type": "timeseries",
+   "gridPos": {
+    "x": 0,
+    "y": 6,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": null
+   },
+   "targets": [
+    {
+     "expr": "tip_collector_last_success_age_seconds > 0",
+     "legendFormat": "{{source}}",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 3,
+   "title": "Consecutive failures",
+   "type": "timeseries",
+   "gridPos": {
+    "x": 12,
+    "y": 6,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": null
+   },
+   "targets": [
+    {
+     "expr": "tip_collector_consecutive_failures",
+     "legendFormat": "{{source}}",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   }
+  },
+  {
+   "id": 4,
+   "title": "Success ratio (30 days)",
+   "type": "bargauge",
+   "gridPos": {
+    "x": 0,
+    "y": 14,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": null
+   },
+   "targets": [
+    {
+     "expr": "tip_collector_success_ratio",
+     "legendFormat": "{{source}}",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 5,
+   "title": "Run latency (mean)",
+   "type": "bargauge",
+   "gridPos": {
+    "x": 12,
+    "y": 14,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": null
+   },
+   "targets": [
+    {
+     "expr": "tip_collector_run_duration_ms_avg",
+     "legendFormat": "{{source}}",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ms"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 6,
+   "title": "Indicators held",
+   "type": "timeseries",
+   "gridPos": {
+    "x": 0,
+    "y": 22,
+    "w": 8,
+    "h": 8
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": null
+   },
+   "targets": [
+    {
+     "expr": "tip_iocs_total",
+     "legendFormat": "{{type}}",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   }
+  },
+  {
+   "id": 7,
+   "title": "Database size",
+   "type": "timeseries",
+   "gridPos": {
+    "x": 8,
+    "y": 22,
+    "w": 8,
+    "h": 8
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": null
+   },
+   "targets": [
+    {
+     "expr": "tip_database_size_bytes",
+     "legendFormat": "database",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "bytes"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 8,
+   "title": "Free disk on data volume",
+   "type": "timeseries",
+   "gridPos": {
+    "x": 16,
+    "y": 22,
+    "w": 8,
+    "h": 8
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": null
+   },
+   "targets": [
+    {
+     "expr": "tip_data_disk_free_bytes",
+     "legendFormat": "free",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "bytes"
+    },
+    "overrides": []
+   }
+  }
+ ]
+}

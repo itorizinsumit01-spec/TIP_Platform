@@ -1,0 +1,25 @@
+{{- if .Values.backup.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata: { name: {{ .Release.Name }}-backup }
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          securityContext: { fsGroup: 10001 }
+          containers:
+            - name: backup
+              image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+              args: [backup]
+              env:
+{{ include "tip.env" . | indent 16 }}
+              securityContext: { runAsNonRoot: true, runAsUser: 10001, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+              volumeMounts: [ { name: data, mountPath: /data }, { name: tmp, mountPath: /tmp } ]
+          volumes:
+            - { name: data, persistentVolumeClaim: { claimName: {{ .Release.Name }}-data } }
+            - { name: tmp, emptyDir: {} }
+{{- end }}

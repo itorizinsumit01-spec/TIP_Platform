@@ -1,0 +1,24 @@
+{{- if .Values.redis.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: {{ .Release.Name }}-redis }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: tip, role: redis, release: {{ .Release.Name }} } }
+  template:
+    metadata: { labels: { app: tip, role: redis, release: {{ .Release.Name }} } }
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          args: [redis-server, --save, "", --appendonly, "no", --maxmemory, 128mb, --maxmemory-policy, allkeys-lru]
+          ports: [ { containerPort: 6379 } ]
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: {{ .Release.Name }}-redis }
+spec:
+  selector: { app: tip, role: redis, release: {{ .Release.Name }} }
+  ports: [ { port: 6379 } ]
+{{- end }}

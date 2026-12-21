@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>t</title>
+<item><title>Palo Alto &lt;b&gt;PAN-OS&lt;/b&gt; exploited (CVE-2024-3400)</title><link>https://example.com/1</link><guid>g1</guid><pubDate>Thu, 11 Dec 2026 10:00:00 +0000</pubDate><description>&lt;p&gt;Patch CVE-2024-3400 now&lt;/p&gt;</description></item>
+<item><title>No link item</title><link>javascript:alert(1)</link><guid>g2</guid><pubDate>Wed, 10 Dec 2026 10:00:00 GMT</pubDate></item></channel></rss>

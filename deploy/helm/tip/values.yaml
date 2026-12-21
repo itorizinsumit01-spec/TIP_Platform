@@ -1,0 +1,45 @@
+image:
+  repository: registry.example.internal/tip
+  tag: "1.0.0"
+  pullPolicy: IfNotPresent
+replicaCount: 2            # api pods. The worker always runs as a single pod.
+baseUrl: https://tip.example.internal
+trustProxy: ""          # ingress controller address(es) so client IPs are real, e.g. 10.0.0.0/8
+sso:
+  header: ""              # e.g. X-Forwarded-User, with oauth2-proxy in front
+  trustedProxies: ""
+  defaultRole: viewer
+  adminGroup: ""
+offline: false             # true for air-gapped clusters (collectors read data/import)
+secureCookies: true
+
+# Name of an existing Secret holding: TIP_SECRET_KEY, TIP_DATABASE_URL, optional
+# TIP_ADMIN_PASSWORD, OTX_API_KEY, ABUSECH_AUTH_KEY, NVD_API_KEY, TIP_METRICS_TOKEN.
+# Create it yourself (or with sealed-secrets / external-secrets); the chart never stores secrets.
+existingSecret: tip-secrets
+
+redis:
+  enabled: true            # bundled single-pod Redis cache; set false and give redisUrl for your own
+  redisUrl: ""
+
+ingress:
+  enabled: true
+  className: nginx
+  host: tip.example.internal
+  tlsSecret: tip-tls
+  annotations: {}
+
+persistence:
+  size: 5Gi                # exports, backups, local feed drop folder
+  storageClass: ""
+
+resources:
+  api:    { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 768Mi } }
+  worker: { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 1Gi } }
+
+serviceMonitor:
+  enabled: false           # needs the Prometheus Operator CRDs
+
+backup:
+  enabled: true
+  schedule: "17 2 * * *"

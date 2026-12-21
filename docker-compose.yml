@@ -1,0 +1,64 @@
+# Single-node deployment. For production behind TLS, put a reverse proxy in front of "api"
+# (see deploy/Caddyfile) and keep port 8000 off the public network.
+x-tip: &tip
+  build: .
+  restart: unless-stopped
+  depends_on:
+    db: { condition: service_healthy }
+    cache: { condition: service_started }
+  environment: &env
+    TIP_DATABASE_URL: postgresql://tip:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/tip
+    TIP_REDIS_URL: redis://cache:6379/0
+    TIP_SECRET_KEY: ${TIP_SECRET_KEY:?set TIP_SECRET_KEY in .env}
+    TIP_ADMIN_USER: ${TIP_ADMIN_USER:-admin}
+    TIP_ADMIN_PASSWORD: ${TIP_ADMIN_PASSWORD:-}
+    TIP_BASE_URL: ${TIP_BASE_URL:-http://localhost:8000}
+    TIP_SECURE_COOKIES: ${TIP_SECURE_COOKIES:-0}
+    TIP_OFFLINE: ${TIP_OFFLINE:-0}
+    TIP_METRICS_TOKEN: ${TIP_METRICS_TOKEN:-}
+    TIP_TRUST_PROXY: ${TIP_TRUST_PROXY:-}
+    TIP_SSO_HEADER: ${TIP_SSO_HEADER:-}
+    TIP_SSO_TRUSTED_PROXIES: ${TIP_SSO_TRUSTED_PROXIES:-}
+    TIP_SSO_DEFAULT_ROLE: ${TIP_SSO_DEFAULT_ROLE:-viewer}
+    TIP_SSO_ADMIN_GROUP: ${TIP_SSO_ADMIN_GROUP:-}
+    OTX_API_KEY: ${OTX_API_KEY:-}
+    ABUSECH_AUTH_KEY: ${ABUSECH_AUTH_KEY:-}
+    NVD_API_KEY: ${NVD_API_KEY:-}
+  volumes: [ "tipdata:/data" ]
+  read_only: true
+  tmpfs: [ /tmp ]
+  security_opt: [ "no-new-privileges:true" ]
+  cap_drop: [ ALL ]
+
+services:
+  api:
+    <<: *tip
+    ports: [ "127.0.0.1:8000:8000" ]
+  worker:
+    <<: *tip
+    command: [ "worker" ]
+    healthcheck: { disable: true }
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment: { POSTGRES_USER: tip, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}", POSTGRES_DB: tip }
+    volumes: [ "pgdata:/var/lib/postgresql/data" ]
+    healthcheck: { test: [ "CMD-SHELL", "pg_isready -U tip" ], interval: 5s, retries: 10 }
+  cache:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: [ "redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru" ]
+  prometheus:
+    profiles: [ monitoring ]
+    image: prom/prometheus:latest
+    restart: unless-stopped
+    volumes: [ "./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro", "./deploy/alerts.yml:/etc/prometheus/alerts.yml:ro" ]
+    ports: [ "127.0.0.1:9090:9090" ]
+  grafana:
+    profiles: [ monitoring ]
+    image: grafana/grafana:latest
+    restart: unless-stopped
+    environment: { GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_PASSWORD:-change-me}" }
+    volumes: [ "./deploy/grafana:/etc/grafana/provisioning:ro", "./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro" ]
+    ports: [ "127.0.0.1:3000:3000" ]
+volumes: { tipdata: {}, pgdata: {} }

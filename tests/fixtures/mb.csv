@@ -1,0 +1,5 @@
+################
+# MalwareBazaar recent
+################
+# first_seen_utc,sha256_hash,md5_hash,sha1_hash,reporter,file_name,file_type_guess,mime_type,signature,clamav,vtpercent,imphash,ssdeep,tlsh
+"2026-12-11 10:00:00", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "cccccccccccccccccccccccccccccccccccccccc", "rep", "inv.exe", "exe", "application/x-dosexec", "AgentTesla", "n/a", "n/a", "", "", ""

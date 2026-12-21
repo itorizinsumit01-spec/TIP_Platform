@@ -1,0 +1,33 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: {{ .Release.Name }}-api, labels: { app: tip, role: api } }
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector: { matchLabels: { app: tip, role: api, release: {{ .Release.Name }} } }
+  template:
+    metadata: { labels: { app: tip, role: api, release: {{ .Release.Name }} } }
+    spec:
+      securityContext: { fsGroup: 10001 }
+      containers:
+        - name: api
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [serve, --host, "0.0.0.0", --port, "8000", --no-collectors]
+          ports: [ { name: http, containerPort: 8000 } ]
+          env:
+{{ include "tip.env" . | indent 12 }}
+          {{ include "tip.security" . | nindent 10 }}
+          readinessProbe: { httpGet: { path: /readyz, port: http }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 20, failureThreshold: 3 }
+          resources: {{ toYaml .Values.resources.api | nindent 12 }}
+          volumeMounts: [ { name: data, mountPath: /data }, { name: tmp, mountPath: /tmp } ]
+      volumes:
+        - { name: data, persistentVolumeClaim: { claimName: {{ .Release.Name }}-data } }
+        - { name: tmp, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: {{ .Release.Name }}-api, labels: { app: tip } }
+spec:
+  selector: { app: tip, role: api, release: {{ .Release.Name }} }
+  ports: [ { name: http, port: 80, targetPort: http } ]

@@ -1,0 +1,16 @@
+[project]
+name = "tip-soc"
+version = "1.0.0"
+description = "Threat Intelligence Platform for the SOC"
+requires-python = ">=3.11"
+dynamic = ["dependencies"]
+[project.scripts]
+tip = "tip.cli:main"
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt"] }
+[tool.setuptools.packages.find]
+include = ["tip*"]
+[tool.setuptools.package-data]
+tip = ["static/**/*"]
+[tool.pytest.ini_options]
+testpaths = ["tests"]
