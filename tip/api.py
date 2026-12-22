@@ -472,7 +472,7 @@ def hunt_queries(req):
     if not since and not until:
         since = ago(days=7)
     templates = json.loads(req.ctx.setting("hunt_templates", "[]") or "[]")
-    result = hunt.build(req.db, since, until, req.int("max", 250, 1, hunt.MAX_PER_TYPE), req.int("min_score", 0, 0, 100),
+    result = hunt.build(req.db, since, until, req.int("max", 250, 1, hunt.MAX_PER_TYPE), req.int("min_score", 80, 0, 100),
                         req.int("lookback", 30, 1, 365), templates)
     result["templates"] = templates
     return result

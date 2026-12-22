@@ -9,7 +9,7 @@ class PhishingDatabase(TextListCollector):
     interval = 30
     weight = 65
     default_url = ("https://raw.githubusercontent.com/Phishing-Database/Phishing.Database/"
-                   "master/phishing-domains-NEW-today.txt")
+                   "master/phishing-domains-NEW-today/phishing-domains-NEW-today1.txt")
     ioc_type = "domain"
     tags = ("phishing",)
     description = "Newly reported phishing domain"

@@ -24,14 +24,15 @@ def host_of_url(url):
     return strip_scheme(url).split("/")[0].split("?")[0].split(":")[0].lower()
 
 
-def collect(db, since, until, per_type=250, min_score=0):
-    """The best `per_type` indicators of each type that a source first reported inside the range."""
-    out = {}
-    for kind in KINDS:
-        filters = {"types": [kind], "identified_from": since or "", "identified_to": until or "", "active": True,
-                   "active_days": 0, "active_max": per_type, "min_confidence": min_score}
-        _, rows = query.list_iocs(db, filters, sort="confidence", order="desc", limit=per_type)
-        out[kind] = [r["value"] for r in rows]
+def collect(db, since, until, per_type=250, min_score=80):
+    """The best `per_type` indicators overall across all types that a source first reported inside the range."""
+    filters = {"types": list(KINDS), "identified_from": since or "", "identified_to": until or "", "active": True,
+               "active_days": 0, "active_max": per_type, "min_confidence": min_score}
+    _, rows = query.list_iocs(db, filters, sort="confidence", order="desc", limit=per_type)
+    out = {kind: [] for kind in KINDS}
+    for r in rows:
+        if r["type"] in out:
+            out[r["type"]].append(r["value"])
     return normalise(out)
 
 

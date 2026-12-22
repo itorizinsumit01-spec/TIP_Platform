@@ -31,10 +31,10 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
 .rail a:hover { background: var(--panel2); }
 .rail a[aria-current] { background: var(--panel2); border-left-color: var(--accent); font-weight: 600; }
 .rail-foot { margin-top: auto; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; }
-.main { min-width: 0; }
+.main { min-width: 0; display: flex; flex-direction: column; min-height: 100vh; }
 .topbar { display: flex; gap: 12px; align-items: center; justify-content: flex-end; padding: 8px 24px; border-bottom: 1px solid var(--line); background: var(--panel); }
 .topbar .muted { margin-right: auto; } .user em { color: var(--muted); font-style: normal; margin-left: 4px; }
-main#main { padding: 22px 24px 60px; max-width: 1500px; outline: none; }
+main#main { flex: 1; padding: 22px 24px 32px; max-width: 1500px; width: 100%; outline: none; }
 .page > * + * { margin-top: 18px; }
 .pagehead { display: flex; align-items: center; justify-content: space-between; } .pagehead h1 { margin: 0; }
 
@@ -149,12 +149,12 @@ time, .plain a.mono, .grid .mono { white-space: nowrap; }
   border-radius: 8px; font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; user-select: all; }
 .toolbar .field { min-width: 150px; }
 textarea.mono { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+.login-wrap { min-height: 100vh; display: flex; flex-direction: column; }
+.login-wrap .login { flex: 1; }
 .corner-footer {
-  position: fixed;
-  right: 14px;
-  bottom: 10px;
-  z-index: 20;
-  pointer-events: none;
+  margin-top: auto;
+  text-align: right;
+  padding: 10px 20px 14px;
   user-select: none;
   font-family: "Segoe Script", "Brush Script MT", "Lucida Handwriting", cursive;
   font-size: 11.5px;

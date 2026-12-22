@@ -167,6 +167,23 @@ export function ErrorNote({ error }) {
 
 export function copyText(text, toast) {
   const done = () => toast("Copied to clipboard");
-  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, () => toast("Copy failed. Select the text and copy it manually.", "bad"));
-  else toast("Copy is not available in this browser.", "bad");
+  const fail = () => toast("Copy failed. Select the text and copy it manually.", "bad");
+  const fallback = () => {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      if (ok) done(); else fail();
+    } catch {
+      fail();
+    }
+  };
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, fallback);
+  else fallback();
 }

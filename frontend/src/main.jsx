@@ -87,7 +87,7 @@ function App() {
   }, []);
 
   if (me === undefined) return <p className="muted" style={{ padding: 24 }}>Loading…</p>;
-  if (me === null) return <ToastCtx.Provider value={toast}><Login onDone={load} /><footer className="corner-footer">developed and crafted by <span>SUMIT KUMAR RAM</span></footer></ToastCtx.Provider>;
+  if (me === null) return <ToastCtx.Provider value={toast}><div className="login-wrap"><Login onDone={load} /><footer className="corner-footer">developed and crafted by <span>SUMIT KUMAR RAM</span></footer></div></ToastCtx.Provider>;
   const [, , Page] = PAGES.find((p) => p[0] === page) || PAGES[0];
   return (
     <ToastCtx.Provider value={toast}>
@@ -112,6 +112,7 @@ function App() {
             {me.kind === "session" && <Button kind="ghost" onClick={async () => { await api("/api/auth/logout", { method: "POST" }); setMe(null); }}>Sign out</Button>}
           </header>
           <main id="main" tabIndex={-1}><Page me={me} key={page} /></main>
+          <footer className="corner-footer">developed and crafted by <span>SUMIT KUMAR RAM</span></footer>
         </div>
       </div>
       <Modal open={help} onClose={() => setHelp(false)} title="Keyboard shortcuts" actions={<Button onClick={() => setHelp(false)}>Close</Button>}>
@@ -119,7 +120,6 @@ function App() {
       </Modal>
       <PasswordModal open={pw} onClose={() => setPw(false)} />
       <div className="toasts" aria-live="polite">{toasts.map((t) => <div key={t.id} className={`toast ${t.kind}`}>{t.text}</div>)}</div>
-      <footer className="corner-footer">developed and crafted by <span>SUMIT KUMAR RAM</span></footer>
     </ToastCtx.Provider>
   );
 }

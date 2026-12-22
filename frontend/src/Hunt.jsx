@@ -34,7 +34,7 @@ export default function Hunt({ me }) {
   const toast = useToast();
   const { bounds } = useRange();
   const [max, setMax] = useState(250);
-  const [minScore, setMinScore] = useState(0);
+  const [minScore, setMinScore] = useState(80);
   const [lookback, setLookback] = useState(30);
   const [siem, setSiem] = useState("sentinel");
   const [edit, setEdit] = useState(null);
@@ -59,8 +59,8 @@ export default function Hunt({ me }) {
       <div className="pagehead"><h1>Threat hunt queries</h1></div>
       <p className="lede">Queries for your SIEM with the indicators already inside, for <strong>{bounds.label}</strong>. Copy one, paste it into the SIEM and run it. Change the range at the top of the page.</p>
       <div className="toolbar">
-        <Field label="Indicators per type"><select value={max} onChange={(e) => setMax(+e.target.value)}>{[50, 100, 250, 500, 1000].map((n) => <option key={n} value={n}>{n}</option>)}</select></Field>
-        <Field label="Minimum score"><select value={minScore} onChange={(e) => setMinScore(+e.target.value)}>{[[0, "Any"], [40, "40+"], [60, "60+"], [80, "80+"]].map(([n, l]) => <option key={n} value={n}>{l}</option>)}</select></Field>
+        <Field label="Total indicators"><select value={max} onChange={(e) => setMax(+e.target.value)}>{[50, 100, 250, 500, 1000].map((n) => <option key={n} value={n}>{n}</option>)}</select></Field>
+        <Field label="Minimum score"><select value={minScore} onChange={(e) => setMinScore(+e.target.value)}>{[[80, "80+ (Top)"], [70, "70+ (High)"], [60, "60+"], [40, "40+"], [0, "Any"]].map(([n, l]) => <option key={n} value={n}>{l}</option>)}</select></Field>
         <Field label="Search logs back"><select value={lookback} onChange={(e) => setLookback(+e.target.value)}>{[7, 14, 30, 60, 90].map((n) => <option key={n} value={n}>{n} days</option>)}</select></Field>
       </div>
       <ErrorNote error={error} />
