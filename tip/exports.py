@@ -13,7 +13,7 @@ from openpyxl.cell import WriteOnlyCell
 from openpyxl.styles import Alignment, Font, PatternFill
 
 from .collectors import label_for
-from .query import attach_details, ioc_where, list_cves, normalize_filters
+from .query import INDUSTRY_MAP, advisory_where, attach_details, classify_industries, ioc_where, list_cves, normalize_filters
 from .util import iso, now
 
 MAX_ROWS = 1_000_000
@@ -345,15 +345,73 @@ def write_range_report(path, db, since, until, filters=None, user=""):
     return count + len(adv_rows)
 
 
-def write_cves(fh, db, fmt, view="both", days=0):
-    rows = all_cves(db, view=view, days=days, sort="priority")
+def write_cves(path_or_fh, db, fmt, view="both", days=0, filters=None, since=None, until=None):
+    f = filters or {}
+    kw = {
+        "view": f.get("view", view),
+        "days": int(f.get("days", days) or 0),
+        "q": f.get("q", ""),
+        "min_epss": float(f.get("min_epss", 0) or 0),
+        "ids": f.get("ids") or None,
+        "since": since or f.get("since"),
+        "until": until or f.get("until"),
+        "industry": f.get("industry", ""),
+    }
+    rows = all_cves(db, sort="priority", **kw)
+    if fmt == "xlsx":
+        wb = Workbook()
+        wb.remove(wb.active)
+        _sheet(wb, "Vulnerabilities", rows, [9, 18, 18, 20, 7, 8, 10, 10, 12, 12, 11, 21, 70, 60, 9, 30])
+        wb.save(path_or_fh)
+        return len(rows)
     if fmt == "json":
-        json.dump({"exported_at": iso(), "vulnerabilities": rows}, fh, default=str)
+        json.dump({"exported_at": iso(), "vulnerabilities": rows}, path_or_fh, default=str)
     else:
-        out = csv.writer(fh, lineterminator="\n")
+        out = csv.writer(path_or_fh, lineterminator="\n")
         out.writerow(CVE_COLUMNS)
         for r in rows:
             out.writerow([safe_cell(v) for v in cve_row(r)])
+    return len(rows)
+
+
+ADV_COLUMNS = ["Source", "Published", "Title", "Industries", "CVEs", "Link", "Summary"]
+
+
+def write_advisories(path_or_fh, db, fmt, filters=None, since=None, until=None):
+    f = {**(filters or {}), "since": since or (filters or {}).get("since"), "until": until or (filters or {}).get("until")}
+    clause, params, _, _ = advisory_where(f)
+    rows = db.query(f"SELECT id, source, title, url, summary, published, cve_ids FROM advisories WHERE {clause} "
+                    f"ORDER BY published DESC", params)
+    for r in rows:
+        r["label"] = label_for(r["source"])
+        r["cves"] = [c for c in (r.pop("cve_ids") or "").split(",") if c]
+        r["industries"] = [INDUSTRY_MAP[k][0] for k in classify_industries(r["title"], r["summary"]) if k in INDUSTRY_MAP]
+    if fmt == "xlsx":
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Advisories"
+        ws.append(ADV_COLUMNS)
+        for cell in ws[1]:
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill("solid", fgColor="1F2937")
+        for r in rows:
+            ws.append([safe_cell(r["label"]), r["published"] or "", safe_cell(r["title"] or ""),
+                       ", ".join(r["industries"]), ", ".join(r["cves"]), safe_cell(r["url"] or ""),
+                       safe_cell((r["summary"] or "")[:1000])])
+        for col, w in zip("ABCDEFG", (24, 21, 70, 32, 30, 60, 80)):
+            ws.column_dimensions[col].width = w
+        ws.freeze_panes = "A2"
+        ws.auto_filter.ref = ws.dimensions
+        wb.save(path_or_fh)
+        return len(rows)
+    if fmt == "json":
+        json.dump({"exported_at": iso(), "advisories": rows}, path_or_fh, default=str)
+    else:
+        out = csv.writer(path_or_fh, lineterminator="\n")
+        out.writerow(ADV_COLUMNS)
+        for r in rows:
+            out.writerow([safe_cell(v) for v in (r["label"], r["published"] or "", r["title"] or "",
+                          ", ".join(r["industries"]), ", ".join(r["cves"]), r["url"] or "", (r["summary"] or "")[:1000])])
     return len(rows)
 
 
@@ -363,7 +421,14 @@ def build(ctx, kind, fmt, filters, layout="columns", user="", days=30, since=Non
     folder = ctx.config.data_dir / "exports"
     stem = f"{kind}-{now().strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
     mime = {"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            "csv": "text/csv; charset=utf-8", "json": "application/json", "stix": "application/json"}
+            "csv": "text/csv; charset=utf-8", "json": "application/json", "stix": "application/json",
+            "pdf": "application/pdf"}
+    if kind == "advisory-report":
+        from .advisory_report import build_advisory_pdf
+        path = folder / f"{stem}.pdf"
+        f = filters or {}
+        inc = f.get("include_exploits", True) in (True, "true", "1", 1)
+        return path, mime["pdf"], build_advisory_pdf(path, ctx.db, industry=f.get("industry", ""), since=since, until=until, include_exploits=inc)
     if kind == "range-report":
         path = folder / f"{stem}.xlsx"
         return path, mime["xlsx"], write_range_report(path, ctx.db, since, until, filters, user)
@@ -373,8 +438,15 @@ def build(ctx, kind, fmt, filters, layout="columns", user="", days=30, since=Non
     ext = "json" if fmt == "stix" else fmt
     path = folder / f"{stem}.{ext}"
     if kind == "cves":
+        if fmt == "xlsx":
+            return path, mime["xlsx"], write_cves(path, ctx.db, "xlsx", days=days, filters=filters, since=since, until=until)
         with open(path, "w", encoding="utf-8", newline="") as fh:
-            return path, mime[fmt if fmt in mime else "csv"], write_cves(fh, ctx.db, fmt, days=days)
+            return path, mime[fmt if fmt in mime else "csv"], write_cves(fh, ctx.db, fmt, days=days, filters=filters, since=since, until=until)
+    if kind == "advisories":
+        if fmt == "xlsx":
+            return path, mime["xlsx"], write_advisories(path, ctx.db, "xlsx", filters=filters, since=since, until=until)
+        with open(path, "w", encoding="utf-8", newline="") as fh:
+            return path, mime[fmt if fmt in mime else "csv"], write_advisories(fh, ctx.db, fmt, filters=filters, since=since, until=until)
     if fmt == "xlsx":
         return path, mime["xlsx"], write_xlsx(path, ctx.db, filters, layout, user=user)
     with open(path, "w", encoding="utf-8", newline="") as fh:

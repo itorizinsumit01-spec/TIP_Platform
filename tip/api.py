@@ -109,9 +109,9 @@ class Req:
 
     def filters(self):
         raw = {}
-        for key in ("q", "country", "asn", "cve", "fp", "new_hours", "seen_hours", "min_confidence",
+        for key in ("q", "country", "asn", "cve", "fp", "new_hours", "seen_hours", "min_confidence", "min_sources",
                     "first_seen_from", "first_seen_to", "last_seen_from", "last_seen_to", "blocklisted", "archived",
-                    "active", "active_days", "identified_from", "identified_to"):
+                    "active", "active_days", "identified_from", "identified_to", "multi_source_ip"):
             if key in self.q:
                 raw[key] = self.q[key]
         for key in ("types", "sources", "severity", "tags"):
@@ -387,16 +387,22 @@ def bulk(req):
 @route("/api/cves")
 def cves(req):
     ids = [i for i in req.q.get("ids", "").split(",") if re.fullmatch(r"CVE-\d{4}-\d{4,7}", i)][:500]
+    view = req.q.get("view", "both")
+    days = req.int("days", 0, 0, 3650)
+    q = req.q.get("q", "")[:200]
+    min_epss = float(req.q.get("min_epss", 0) or 0)
+    industry = req.q.get("industry", "").strip()
+    since, until = req.span()
     total, rows = query.list_cves(
-        req.db, req.q.get("view", "both"), req.int("days", 0, 0, 3650), req.q.get("q", "")[:200],
-        float(req.q.get("min_epss", 0) or 0), req.q.get("sort", "priority"), req.q.get("order", "desc"),
-        req.int("limit", 100, 1, 500), req.int("offset", 0), ids or None, *req.span())
+        req.db, view, days, q, min_epss, req.q.get("sort", "priority"), req.q.get("order", "desc"),
+        req.int("limit", 100, 1, 500), req.int("offset", 0), ids or None, since, until, industry)
     counts = {"kev": req.db.scalar("SELECT COUNT(*) FROM cves WHERE kev=1"),
               "critical": req.db.scalar("SELECT COUNT(*) FROM cves WHERE cvss>=9.0"),
               "critical_7d": req.db.scalar("SELECT COUNT(*) FROM cves WHERE cvss>=9.0 AND published>=?", (ago(days=7),)),
               "critical_30d": req.db.scalar("SELECT COUNT(*) FROM cves WHERE cvss>=9.0 AND published>=?", (ago(days=30),)),
               "kev_7d": req.db.scalar("SELECT COUNT(*) FROM cves WHERE kev=1 AND kev_added>=?", (ago(days=7)[:10],))}
-    return {"total": total, "items": rows, "counts": counts}
+    industries = query.cve_industry_counts(req.db, view, days, q, min_epss, ids or None, since, until)
+    return {"total": total, "items": rows, "counts": counts, "industries": industries}
 
 
 @route("/api/cves/heatmap")
@@ -433,36 +439,26 @@ def cve_detail(req):
 
 @route("/api/advisories")
 def advisories(req):
-    where, params = ["1=1"], []
-    sources = [s for s in req.q.get("sources", "").split(",") if s]
-    if sources:
-        where.append(f"source IN ({','.join('?' * len(sources))})")
-        params += sources
-    if req.q.get("q"):
-        where.append("(LOWER(title) LIKE ? ESCAPE '\\' OR LOWER(summary) LIKE ? ESCAPE '\\')")
-        params += [query._like(req.q["q"][:100])] * 2
-    if req.q.get("cve"):
-        where.append("cve_ids LIKE ?")
-        params.append(f"%,{req.q['cve'].upper()[:20]},%")
-    days = req.int("days", 0, 0, 3650)
-    if days:
-        where.append("published>=?")
-        params.append(ago(days=days))
     since, until = req.span()
-    for bound, op in ((since, ">="), (until, "<=")):
-        if bound:
-            where.append(f"published{op}?")
-            params.append(bound)
-    clause = " AND ".join(where)
+    clause, params, base_clause, base_params = query.advisory_where({
+        "sources": req.q.get("sources", ""), "q": req.q.get("q", ""), "cve": req.q.get("cve", ""),
+        "days": req.int("days", 0, 0, 3650), "since": since, "until": until, "industry": req.q.get("industry", ""),
+    })
     rows = req.db.query(f"SELECT id, source, title, url, summary, published, cve_ids FROM advisories WHERE {clause} "
                         f"ORDER BY published DESC LIMIT ? OFFSET ?", [*params, req.int("limit", 50, 1, 200), req.int("offset", 0)])
     for r in rows:
         r["label"] = label_for(r["source"])
         r["cves"] = [c for c in r.pop("cve_ids").split(",") if c]
+        r["industries"] = query.classify_industries(r["title"], r["summary"])
     sources_all = [{"source": r["source"], "label": label_for(r["source"]), "count": r["n"]} for r in req.db.query(
         "SELECT source, COUNT(*) AS n FROM advisories GROUP BY source ORDER BY n DESC")]
+    ind_counts = {k: 0 for k, _, _ in query.INDUSTRIES}
+    for r in req.db.query(f"SELECT title, summary FROM advisories WHERE {base_clause}", base_params):
+        for k in query.classify_industries(r["title"], r["summary"]):
+            ind_counts[k] += 1
+    industries = [{"id": k, "label": label, "count": ind_counts[k]} for k, label, _ in query.INDUSTRIES]
     return {"total": req.db.scalar(f"SELECT COUNT(*) FROM advisories WHERE {clause}", params), "items": rows,
-            "sources": sources_all}
+            "sources": sources_all, "industries": industries}
 
 
 @route("/api/hunt")
@@ -473,7 +469,7 @@ def hunt_queries(req):
         since = ago(days=7)
     templates = json.loads(req.ctx.setting("hunt_templates", "[]") or "[]")
     result = hunt.build(req.db, since, until, req.int("max", 250, 1, hunt.MAX_PER_TYPE), req.int("min_score", 80, 0, 100),
-                        req.int("lookback", 30, 1, 365), templates)
+                        req.int("lookback", 30, 1, 365), templates, req.int("min_sources", 2, 1, 50))
     result["templates"] = templates
     return result
 
@@ -546,10 +542,12 @@ def make_export(req):
     _export_limit(req)
     kind = req.body.get("kind", "iocs")
     fmt = req.body.get("format", "xlsx")
-    if kind not in ("iocs", "cves", "patch-report", "range-report") or fmt not in ("xlsx", "csv", "json", "stix"):
+    if kind not in ("iocs", "cves", "advisories", "advisory-report", "patch-report", "range-report") or fmt not in ("xlsx", "csv", "json", "stix", "pdf"):
         raise ApiError(400, "unsupported kind or format")
-    if kind == "cves" and fmt not in ("csv", "json"):
-        raise ApiError(400, "CVE exports support csv and json; use the patch report for Excel")
+    if kind in ("cves", "advisories") and fmt == "stix":
+        raise ApiError(400, "STIX format is only supported for IOC exports")
+    if kind == "advisory-report":
+        fmt = "pdf"
     import time
     t0 = time.monotonic()
     layout = "rows" if req.body.get("layout") == "rows" else "columns"
@@ -562,7 +560,9 @@ def make_export(req):
     req.db.execute("INSERT INTO export_files(filename, format, kind, items, created, created_by, duration_ms, stored) "
                    "VALUES(?,?,?,?,?,?,?,1)", (path.name, fmt, kind, count, iso(), req.who, ms))
     req.audit("export", f"{kind}.{fmt}", f"{count} items; filters={json.dumps(req.body.get('filters') or {})[:800]}")
-    name = {"iocs": "tip-iocs", "cves": "tip-cves", "patch-report": "tip-patch-priority", "range-report": "tip-range-report"}[kind] + \
+    name = {"iocs": "tip-iocs", "cves": "tip-cves", "advisories": "tip-advisories",
+            "advisory-report": "cyber-threat-advisory",
+            "patch-report": "tip-patch-priority", "range-report": "tip-range-report"}[kind] + \
         f"-{now().strftime('%Y%m%d-%H%M')}.{path.suffix[1:] if fmt != 'stix' else 'stix.json'}"
     return FileResponse(path, media_type=mime, filename=name, headers={"X-Export-Count": str(count),
                                                                          "X-Export-Ms": str(ms), "Cache-Control": "no-store"})
@@ -1025,8 +1025,7 @@ async def spa(request):
         return JSONResponse({"error": "not found"}, status_code=404)
     target = (STATIC / rel).resolve()
     if rel and STATIC.resolve() in target.parents and target.is_file():
-        headers = {"Cache-Control": "public, max-age=3600"} if rel.startswith("assets/") else {"Cache-Control": "no-cache"}
-        return FileResponse(target, headers=headers)
+        return FileResponse(target, headers={"Cache-Control": "no-cache"})
     index = STATIC / "index.html"
     if not index.exists():
         return PlainTextResponse("Dashboard not built. Run: make frontend", status_code=503)

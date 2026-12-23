@@ -35,13 +35,14 @@ export default function Hunt({ me }) {
   const { bounds } = useRange();
   const [max, setMax] = useState(250);
   const [minScore, setMinScore] = useState(80);
+  const [minSources, setMinSources] = useState(2);
   const [lookback, setLookback] = useState(30);
   const [siem, setSiem] = useState("sentinel");
   const [edit, setEdit] = useState(null);
   const [busy, setBusy] = useState(false);
   const isAdmin = me.role === "admin";
-  const { data, error, reload } = useAsync(() => api("/api/hunt", { params: { from: bounds.from || "2000-01-01T00:00:00Z", to: bounds.to, max, min_score: minScore || undefined, lookback } }),
-    [bounds.from, bounds.to, max, minScore, lookback]);
+  const { data, error, reload } = useAsync(() => api("/api/hunt", { params: { from: bounds.from || "2000-01-01T00:00:00Z", to: bounds.to, max, min_score: minScore || undefined, min_sources: minSources, lookback } }),
+    [bounds.from, bounds.to, max, minScore, minSources, lookback]);
   const current = data?.siems.find((s) => s.id === siem) || data?.siems[0];
 
   const saveTemplates = async (list) => {
@@ -61,6 +62,7 @@ export default function Hunt({ me }) {
       <div className="toolbar">
         <Field label="Total indicators"><select value={max} onChange={(e) => setMax(+e.target.value)}>{[50, 100, 250, 500, 1000].map((n) => <option key={n} value={n}>{n}</option>)}</select></Field>
         <Field label="Minimum score"><select value={minScore} onChange={(e) => setMinScore(+e.target.value)}>{[[80, "80+ (Top)"], [70, "70+ (High)"], [60, "60+"], [40, "40+"], [0, "Any"]].map(([n, l]) => <option key={n} value={n}>{l}</option>)}</select></Field>
+        <Field label="Minimum sources"><select value={minSources} onChange={(e) => setMinSources(+e.target.value)}>{[[1, "Any (1+)"], [2, "2+ (>1 source)"], [3, "3+ (>2 sources)"], [4, "4+"]].map(([n, l]) => <option key={n} value={n}>{l}</option>)}</select></Field>
         <Field label="Search logs back"><select value={lookback} onChange={(e) => setLookback(+e.target.value)}>{[7, 14, 30, 60, 90].map((n) => <option key={n} value={n}>{n} days</option>)}</select></Field>
       </div>
       <ErrorNote error={error} />

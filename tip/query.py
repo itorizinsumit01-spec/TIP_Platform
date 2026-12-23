@@ -9,6 +9,62 @@ SORTS = {"last_seen": "last_seen", "first_seen": "first_seen", "created": "creat
          "confidence": "confidence", "value": "value", "type": "type", "sources": "source_count"}
 LIST_KEYS = ("types", "sources", "severity", "tags")
 
+INDUSTRIES = [
+    ("finance", "Finance & Banking", ("bank", "banking", "financial", "finserv", "payment", "fintech", "swift", "atm", "credit union", "insurance", "trading")),
+    ("healthcare", "Healthcare", ("health", "hospital", "medical", "clinic", "pharma", "hipaa", "patient", "ehr", "biotech")),
+    ("energy_ics", "Energy & ICS/OT", ("energy", "power grid", "electric", "substation", "oil", "gas", "pipeline", "water", "scada", "ics", "plc", "hmi", "industrial", "siemens", "schneider", "rockwell", "utility", "utilities")),
+    ("government", "Government & Defense", ("government", "federal", "cisa", "defense", "military", "agency", "public sector", "municipal", "ministry", "state-sponsored", "nation-state", "espionage")),
+    ("tech_cloud", "Tech & Cloud", ("microsoft", "azure", "aws", "google cloud", "gcp", "cloud", "saas", "kubernetes", "docker", "linux", "windows", "apple", "cisco", "fortinet", "palo alto", "vmware", "oracle", "sap", "github", "chrome", "exchange", "sharepoint", "active directory")),
+    ("telecom", "Telecom", ("telecom", "telecommunications", "5g", "carrier", "isp", "bgp", "router", "modem", "mobile network", "voip")),
+    ("retail_mfg", "Retail & Manufacturing", ("retail", "e-commerce", "ecommerce", "point of sale", "supply chain", "manufacturing", "factory", "warehouse", "logistics", "automotive", "shipping", "erp")),
+    ("education", "Education", ("education", "university", "school", "college", "academic", "campus", "student", "research institute")),
+    ("transport_aviation", "Transportation & Aviation", ("aviation", "airline", "airport", "maritime", "rail", "railway", "transit", "freight", "transport", "transportation", "vessel")),
+    ("media_gaming", "Media & Gaming", ("media", "broadcast", "publishing", "streaming", "gaming", "entertainment")),
+    ("crypto_web3", "Crypto & Web3", ("crypto", "cryptocurrency", "blockchain", "wallet", "defi", "bitcoin", "ethereum", "web3", "nft")),
+    ("legal_services", "Legal & Consulting", ("legal", "law firm", "consulting", "accounting", "audit", "compliance")),
+]
+INDUSTRY_MAP = {k: (label, kws) for k, label, kws in INDUSTRIES}
+
+
+def classify_industries(*parts):
+    text = " ".join(str(p or "") for p in parts).lower()
+    return [k for k, _, kws in INDUSTRIES if any(kw in text for kw in kws)]
+
+
+def advisory_where(filters):
+    f = filters or {}
+    where, params = ["1=1"], []
+    sources = _as_list(f.get("sources"))
+    if sources:
+        where.append(f"source IN ({','.join('?' * len(sources))})")
+        params += sources
+    q = str(f.get("q") or "").strip()[:100]
+    if q:
+        where.append("(LOWER(title) LIKE ? ESCAPE '\\' OR LOWER(summary) LIKE ? ESCAPE '\\')")
+        params += [_like(q)] * 2
+    cve = str(f.get("cve") or "").strip().upper()[:20]
+    if cve:
+        where.append("cve_ids LIKE ?")
+        params.append(f"%,{cve},%")
+    days = int(f.get("days") or 0)
+    if days:
+        where.append("published>=?")
+        params.append(ago(days=days))
+    for bound, op in ((f.get("since"), ">="), (f.get("until"), "<=")):
+        if bound:
+            where.append(f"published{op}?")
+            params.append(bound)
+    base_clause, base_params = " AND ".join(where), list(params)
+    industry = str(f.get("industry") or "").strip()
+    if industry in INDUSTRY_MAP:
+        _, kws = INDUSTRY_MAP[industry]
+        kw_clauses = " OR ".join(["(LOWER(title) LIKE ? ESCAPE '\\' OR LOWER(summary) LIKE ? ESCAPE '\\')"] * len(kws))
+        where.append(f"({kw_clauses})")
+        for kw in kws:
+            like = _like(kw)
+            params += [like, like]
+    return " AND ".join(where), params, base_clause, base_params
+
 
 def parse_bound(value, end=False):
     """Normalise a range bound (a date or a UTC date-time) to YYYY-MM-DDTHH:MM:SSZ, or None if it is not one."""
@@ -31,7 +87,7 @@ def normalize_filters(raw):
     f = {k: _as_list(raw.get(k)) for k in LIST_KEYS}
     for key in ("q", "country", "asn", "cve"):
         f[key] = str(raw.get(key) or "").strip()[:300]
-    for key in ("new_hours", "seen_hours", "min_confidence"):
+    for key in ("new_hours", "seen_hours", "min_confidence", "min_sources"):
         try:
             f[key] = max(0, int(raw.get(key) or 0))
         except (TypeError, ValueError):
@@ -45,6 +101,7 @@ def normalize_filters(raw):
     f["fp"] = raw.get("fp") if raw.get("fp") in ("exclude", "only", "include") else "exclude"
     f["blocklisted"] = raw.get("blocklisted") in (True, "true", "1", 1)
     f["archived"] = raw.get("archived") in (True, "true", "1", 1)
+    f["multi_source_ip"] = raw.get("multi_source_ip") in (True, "true", "1", 1)
     # "active" = seen in the last N days, then only the top-scoring M (the settings supply N and M)
     f["active"] = raw.get("active") in (True, "true", "1", 1)
     for key, default in (("active_days", 7), ("active_max", 250)):
@@ -127,6 +184,11 @@ def ioc_where(filters):
         params.append(cves[0])
     if f["blocklisted"]:
         where.append("iocs.blocklisted=1")
+    if f["multi_source_ip"]:
+        where.append("iocs.source_count>1")
+    if f["min_sources"]:
+        where.append("iocs.source_count>=?")
+        params.append(f["min_sources"])
     if f["active"]:
         if f["active_days"]:
             where.append("iocs.last_seen>=?")
@@ -191,8 +253,7 @@ def priority_tier(row):
     return "P3"
 
 
-def list_cves(db, view="all", days=0, q="", min_epss=0.0, sort="priority", order="desc", limit=100, offset=0, ids=None,
-              since=None, until=None):
+def cve_where(view="all", days=0, q="", min_epss=0.0, ids=None, since=None, until=None, industry=""):
     where, params = ["1=1"], []
     if ids:
         where.append(f"cve_id IN ({','.join('?' * len(ids))})")
@@ -223,7 +284,29 @@ def list_cves(db, view="all", days=0, q="", min_epss=0.0, sort="priority", order
     if min_epss:
         where.append("epss>=?")
         params.append(min_epss)
-    clause = " AND ".join(where)
+    base_clause, base_params = " AND ".join(where), list(params)
+    if industry in INDUSTRY_MAP:
+        _, kws = INDUSTRY_MAP[industry]
+        kw_clauses = " OR ".join(["(LOWER(COALESCE(vendor,'')) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(product,'')) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(description,'')) LIKE ? ESCAPE '\\')"] * len(kws))
+        where.append(f"({kw_clauses})")
+        for kw in kws:
+            like = _like(kw)
+            params += [like, like, like]
+    return " AND ".join(where), params, base_clause, base_params
+
+
+def cve_industry_counts(db, view="all", days=0, q="", min_epss=0.0, ids=None, since=None, until=None):
+    _, _, base_clause, base_params = cve_where(view, days, q, min_epss, ids, since, until)
+    counts = {k: 0 for k, _, _ in INDUSTRIES}
+    for r in db.query(f"SELECT vendor, product, description FROM cves WHERE {base_clause}", base_params):
+        for k in classify_industries(r["vendor"], r["product"], r["description"]):
+            counts[k] += 1
+    return [{"id": k, "label": label, "count": counts[k]} for k, label, _ in INDUSTRIES]
+
+
+def list_cves(db, view="all", days=0, q="", min_epss=0.0, sort="priority", order="desc", limit=100, offset=0, ids=None,
+              since=None, until=None, industry=""):
+    clause, params, _, _ = cve_where(view, days, q, min_epss, ids, since, until, industry)
     direction = "ASC" if order == "asc" else "DESC"
     key = CVE_SORTS.get(sort, "priority")
     order_sql = ("(kev*1000 + kev_ransomware*500 + COALESCE(epss,0)*100 + COALESCE(cvss,0)) " if key == "priority"
@@ -254,6 +337,7 @@ def attach_cve_links(db, rows):
         row["advisories"] = adv.get(row["cve_id"], [])[:6]
         row["ioc_count"] = counts.get(row["cve_id"], 0)
         row["priority"] = priority_tier(row)
+        row["industries"] = classify_industries(row.get("vendor"), row.get("product"), row.get("description"))
         try:
             row["refs"] = json.loads(row["refs"] or "[]")
         except ValueError:

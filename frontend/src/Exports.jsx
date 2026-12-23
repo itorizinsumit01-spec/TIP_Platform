@@ -11,6 +11,9 @@ const PRESETS = [
   { name: "Malware hashes", desc: "Hashes ingested in the last 7 days, with signature tags.", kind: "iocs", format: "xlsx", filters: { types: ["hash"], new_hours: 168 } },
   { name: "Feodo and Blocklist.de IPs, last 24 h", desc: "IPs reported by those two feeds in the last 24 hours.", kind: "iocs", format: "xlsx", filters: { types: ["ip"], sources: ["feodo", "blocklist_de"], seen_hours: 24 } },
   { name: "Patch priority report", desc: "KEV and critical NVD CVEs ranked P1 to P3 with EPSS and advisories.", kind: "patch-report", format: "xlsx", filters: {} },
+  { name: "All vulnerabilities (KEV & critical)", desc: "All tracked KEV and critical CVEs with priority, CVSS, EPSS and advisories.", kind: "cves", format: "xlsx", filters: { view: "both" } },
+  { name: "All advisories", desc: "Security advisories with matched industry sectors and linked CVEs.", kind: "advisories", format: "xlsx", filters: {} },
+  { name: "Weekly Cyber Threat Advisory (PDF)", desc: "16:9 presentation-style weekly Cyber Threat Advisory report with Executive Summary, Advisories, Exploits, and IOCs.", kind: "advisory-report", format: "pdf", filters: { include_exploits: true } },
   { name: "STIX 2.1 bundle, high confidence", desc: "Confidence 70 or higher, for MISP, OpenCTI and similar tools.", kind: "iocs", format: "stix", filters: { min_confidence: 70 } },
 ];
 

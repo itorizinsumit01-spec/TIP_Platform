@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { api, saveStore, useStore } from "./api";
 import { Button, Field, Modal, ToastCtx } from "./ui";
@@ -56,6 +56,80 @@ function PasswordModal({ open, onClose }) {
 const KEYS = [["/", "Focus search"], ["g then o / i / v / a / s / t / e / x", "Go to a page"], ["j and k", "Move down and up in a table"], ["Enter", "Open the highlighted row"],
   ["x", "Select the highlighted row"], ["b", "Add selected indicators to the blocklist"], ["t", "Switch light and dark theme"], ["?", "Show this list"], ["Esc", "Close a panel"]];
 
+function CyberBg({ theme }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const ctx = canvas.getContext("2d");
+    let raf = 0;
+    let t = 0;
+    const resize = () => {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    };
+    resize();
+    window.addEventListener("resize", resize);
+    const pts = Array.from({ length: 34 }, (_, i) => ({
+      x: (i * 97) % 1000 / 1000,
+      y: (i * 53) % 1000 / 1000,
+      vx: ((i % 5) - 2) * 0.00018 || 0.00012,
+      vy: (((i + 2) % 5) - 2) * 0.00015 || -0.0001,
+      r: 1.2 + (i % 3) * 0.7,
+    }));
+    const draw = () => {
+      t += 0.008;
+      const w = canvas.width, h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+      const isLight = theme === "light";
+      // Flowing cyber-cable ribbons
+      for (let k = 0; k < 5; k++) {
+        ctx.beginPath();
+        const yBase = h * (0.18 + k * 0.16);
+        for (let x = 0; x <= w; x += 28) {
+          const y = yBase + Math.sin(x * 0.0035 + t + k * 1.1) * 34 + Math.cos(x * 0.0018 - t * 0.7 + k) * 18;
+          if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = isLight
+          ? `rgba(13, 127, 146, ${0.06 + k * 0.01})`
+          : k % 2 === 0 ? `rgba(16, 245, 160, ${0.055 + k * 0.01})` : `rgba(34, 211, 238, ${0.045 + k * 0.01})`;
+        ctx.lineWidth = 1.15;
+        ctx.stroke();
+      }
+      // Drifting glowing nodes & links
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        p.x = (p.x + p.vx + 1) % 1;
+        p.y = (p.y + p.vy + 1) % 1;
+        const px = p.x * w, py = p.y * h;
+        ctx.beginPath();
+        ctx.arc(px, py, p.r, 0, Math.PI * 2);
+        ctx.fillStyle = isLight ? "rgba(13, 127, 146, 0.22)" : (i % 3 === 0 ? "rgba(16, 245, 160, 0.35)" : "rgba(34, 211, 238, 0.28)");
+        ctx.fill();
+        for (let j = i + 1; j < pts.length; j++) {
+          const q = pts[j];
+          const dx = (p.x - q.x) * w, dy = (p.y - q.y) * h;
+          const d = Math.hypot(dx, dy);
+          if (d < 150) {
+            ctx.beginPath();
+            ctx.moveTo(px, py);
+            ctx.lineTo(q.x * w, q.y * h);
+            ctx.strokeStyle = isLight
+              ? `rgba(13, 127, 146, ${(1 - d / 150) * 0.08})`
+              : `rgba(16, 245, 160, ${(1 - d / 150) * 0.09})`;
+            ctx.lineWidth = 0.7;
+            ctx.stroke();
+          }
+        }
+      }
+      raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+    return () => { cancelAnimationFrame(raf); window.removeEventListener("resize", resize); };
+  }, [theme]);
+  return <canvas ref={ref} className="cyber-bg" aria-hidden="true" />;
+}
+
 function App() {
   const [me, setMe] = useState(undefined);
   const [page, setPage] = useState(route());
@@ -86,11 +160,12 @@ function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  if (me === undefined) return <p className="muted" style={{ padding: 24 }}>Loading…</p>;
-  if (me === null) return <ToastCtx.Provider value={toast}><div className="login-wrap"><Login onDone={load} /><footer className="corner-footer">developed and crafted by <span>SUMIT KUMAR RAM</span></footer></div></ToastCtx.Provider>;
+  if (me === undefined) return <><CyberBg theme={theme} /><p className="muted" style={{ padding: 24, position: "relative", zIndex: 1 }}>Loading…</p></>;
+  if (me === null) return <ToastCtx.Provider value={toast}><CyberBg theme={theme} /><div className="login-wrap"><Login onDone={load} /><footer className="corner-footer">developed and crafted by <span>SUMIT KUMAR RAM</span></footer></div></ToastCtx.Provider>;
   const [, , Page] = PAGES.find((p) => p[0] === page) || PAGES[0];
   return (
     <ToastCtx.Provider value={toast}>
+      <CyberBg theme={theme} />
       <a className="skip" href="#main">Skip to content</a>
       <div className="shell">
         <nav className="rail" aria-label="Main">

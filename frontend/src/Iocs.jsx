@@ -2,17 +2,19 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { api, download } from "./api";
 import { useRange } from "./range";
 import { CENTROIDS } from "./countries";
+import { WORLD_COUNTRIES } from "./world_paths";
 import {
   Button, Drawer, Empty, ErrorNote, Field, Modal, Mono, MultiSelect, Pager, Score, Sev, Tag, Time, TYPE_NAME,
   copyText, fmtTime, num, useAsync, useToast,
 } from "./ui";
 
-const BLANK = { q: "", types: [], sources: [], window: "", min_confidence: 0, severity: [], tags: [], country: "", asn: "", cve: "", fp: "exclude", blocklisted: false, active: true };
+const BLANK = { q: "", types: [], sources: [], window: "", min_confidence: 0, severity: [], tags: [], country: "", asn: "", cve: "", fp: "exclude", blocklisted: false, active: true, multi_source_ip: true };
 export function toParams(f, bounds = {}) {
   const [kind, hours] = (f.window || ":").split(":");
   return {
     q: f.q, types: f.types, sources: f.sources, severity: f.severity, tags: f.tags, country: f.country, asn: f.asn, cve: f.cve,
     min_confidence: f.min_confidence || undefined, fp: f.fp, blocklisted: f.blocklisted || undefined, active: f.active ? "true" : undefined,
+    multi_source_ip: f.multi_source_ip ? "true" : undefined,
     active_days: f.active ? 0 : undefined,                       // the time range at the top decides how far back to look
     identified_from: bounds.from, identified_to: bounds.to,
     new_hours: kind === "new" ? hours : undefined, seen_hours: kind === "seen" ? hours : undefined,
@@ -27,40 +29,93 @@ function fromHash() {
     else if (k === "new_hours") f.window = `new:${v}`;
     else if (k === "seen_hours") f.window = `seen:${v}`;
     else if (k === "active") f.active = v === "true";
+    else if (k === "multi_source_ip") f.multi_source_ip = v === "true";
     else if (k in f) f[k] = v;
   }
   f.active = q.get("active") !== "false";   // the active view is the default everywhere
+  f.multi_source_ip = q.get("multi_source_ip") !== "false";
   return f;
 }
 
-function WorldMap({ data, onPick }) {
+function WorldMap({ data, selectedCountry, canBack, onBack, onPick, items, loadingItems, onOpen }) {
   const W = 720, H = 340, top = 80, bottom = -58;
   const proj = ([lat, lon]) => [((lon + 180) / 360) * W, ((top - lat) / (top - bottom)) * H];
   const max = Math.max(1, ...data.countries.map((c) => c.n));
+  const byCode = Object.fromEntries(data.countries.map((c) => [c.country, c]));
   const placed = data.countries.filter((c) => CENTROIDS[c.country]);
+  const selectedName = selectedCountry ? (WORLD_COUNTRIES.find((c) => c.id === selectedCountry)?.name || selectedCountry) : "";
   return (
     <div className="map">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Map of ${num(placed.length)} countries hosting matching IP indicators`}>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`World map of ${num(placed.length)} countries hosting matching IP indicators`}>
+        <defs>
+          <radialGradient id="oceanGrad" cx="50%" cy="45%" r="65%">
+            <stop offset="0%" stopColor="rgba(14, 30, 52, 0.55)" />
+            <stop offset="100%" stopColor="rgba(3, 6, 12, 0.92)" />
+          </radialGradient>
+        </defs>
+        <rect width={W} height={H} className="ocean" />
         {[-150, -120, -90, -60, -30, 0, 30, 60, 90, 120, 150].map((lon) => <line key={lon} x1={((lon + 180) / 360) * W} x2={((lon + 180) / 360) * W} y1="0" y2={H} className="grat" />)}
         {[-45, -30, -15, 0, 15, 30, 45, 60, 75].map((lat) => <line key={lat} y1={proj([lat, 0])[1]} y2={proj([lat, 0])[1]} x1="0" x2={W} className={lat === 0 ? "grat eq" : "grat"} />)}
+        {WORLD_COUNTRIES.map((co, i) => {
+          const hit = co.id ? byCode[co.id] : null;
+          const isSel = co.id && co.id === selectedCountry;
+          const cls = `country${hit ? (hit.top >= 70 ? " active hot" : " active") : ""}${isSel ? " selected" : ""}`;
+          return (
+            <path key={co.id || i} d={co.d} className={cls}
+              style={hit ? { "--k": Math.min(1, 0.25 + Math.sqrt(hit.n / max) * 0.75) } : undefined}
+              onClick={co.id ? () => onPick(co.id) : undefined}>
+              <title>{hit ? `${co.name} (${co.id}): ${num(hit.n)} indicators (highest score ${hit.top})` : `${co.name}${co.id ? ` (${co.id})` : ""}`}</title>
+            </path>
+          );
+        })}
         {placed.map((c) => {
           const [x, y] = proj(CENTROIDS[c.country]);
-          const r = 4 + Math.sqrt(c.n / max) * 22;
+          const r = 3.5 + Math.sqrt(c.n / max) * 18;
           return (
             <g key={c.country} tabIndex="0" role="button" aria-label={`${c.country}: ${c.n} indicators`} className="pt"
                onClick={() => onPick(c.country)} onKeyDown={(e) => e.key === "Enter" && onPick(c.country)}>
+              {c.top >= 70 && <circle cx={x} cy={y} r={r + 4} className="pulse" />}
               <circle cx={x} cy={y} r={r} className={c.top >= 70 ? "hot" : ""} />
               <title>{c.country}: {num(c.n)} indicators (highest score {c.top})</title>
-              {r > 12 && <text x={x} y={y + 3.5} textAnchor="middle">{c.country}</text>}
+              {r > 10 && <text x={x} y={y + 3} textAnchor="middle">{c.country}</text>}
             </g>
           );
         })}
       </svg>
-      <ol className="countries">
-        {data.countries.slice(0, 12).map((c) => <li key={c.country}><button className="linklike" onClick={() => onPick(c.country)}>{c.country}</button><em>{num(c.n)}</em></li>)}
-        {data.unlocated > 0 && <li className="muted">Location unknown <em>{num(data.unlocated)}</em></li>}
-      </ol>
-      <p className="muted small">Bubble position is the country centre, not the host location. Add a GeoIP database in Administration to enrich IPs.</p>
+      <div className="map-side">
+        {selectedCountry ? (
+          <>
+            <div className="map-side-head">
+              <button className="btn small" onClick={onBack} title="Back to previous location" aria-label="Back to previous location">←</button>
+              <strong>{selectedName} ({selectedCountry})</strong>
+            </div>
+            {loadingItems ? <p className="muted small">Loading IOCs…</p> : items.length ? (
+              <ul className="map-iocs">
+                {items.slice(0, 12).map((r) => (
+                  <li key={r.id}>
+                    <button className="linklike mono" onClick={() => onOpen(r.id)}>{r.value}</button>
+                    <Score value={r.confidence} />
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="muted small">No matching IOCs in {selectedCountry}.</p>}
+          </>
+        ) : (
+          <>
+            {canBack && (
+              <div className="map-side-head">
+                <button className="btn small" onClick={onBack} title="Back to previous location" aria-label="Back to previous location">←</button>
+                <span className="muted small">Previous</span>
+              </div>
+            )}
+            <ol className="countries">
+              {data.countries.slice(0, 12).map((c) => <li key={c.country}><button className="linklike" onClick={() => onPick(c.country)}>{c.country}</button><em>{num(c.n)}</em></li>)}
+              {data.unlocated > 0 && <li className="muted">Location unknown <em>{num(data.unlocated)}</em></li>}
+            </ol>
+          </>
+        )}
+      </div>
+      <p className="muted small">Real country borders (Natural Earth 110m). Click any country or bubble to view its IOCs. Add a GeoIP database in Administration to enrich IPs.</p>
     </div>
   );
 }
@@ -131,17 +186,30 @@ export default function Iocs({ me }) {
   const [open, setOpen] = useState(null);
   const [active, setActive] = useState(-1);
   const [mapOn, setMapOn] = useState(false);
+  const [mapHistory, setMapHistory] = useState([]);
   const [exp, setExp] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [version, setVersion] = useState(0);
   const search = useRef();
   const { bounds } = useRange();
   const params = useMemo(() => toParams(f, bounds), [f, bounds]);
+  const mapParams = useMemo(() => ({ ...params, country: undefined }), [params]);
   const facets = useAsync(() => api("/api/iocs/facets"), []);
   const list = useAsync(() => api("/api/iocs", { params: { ...params, sort: sort.key, order: sort.order, limit, offset } }), [JSON.stringify(params), sort.key, sort.order, offset, version]);
-  const map = useAsync(() => (mapOn ? api("/api/iocs/map", { params }) : Promise.resolve(null)), [mapOn, JSON.stringify(params), version]);
+  const map = useAsync(() => (mapOn ? api("/api/iocs/map", { params: mapParams }) : Promise.resolve(null)), [mapOn, JSON.stringify(mapParams), version]);
   const views = useAsync(() => api("/api/views"), [version]);
   const set = (patch) => { setF((x) => ({ ...x, ...patch })); setOffset(0); setSel(new Set()); setActive(-1); };
+  const pickMapCountry = (c) => {
+    if (c === f.country) return;
+    setMapHistory((h) => [...h, { country: f.country, types: f.types }]);
+    set({ country: c, types: ["ip"] });
+  };
+  const backMapCountry = () => {
+    if (!mapHistory.length) { set({ country: "", types: [] }); return; }
+    const prev = mapHistory[mapHistory.length - 1];
+    setMapHistory((h) => h.slice(0, -1));
+    set({ country: prev.country, types: prev.types });
+  };
   useEffect(() => { const t = setTimeout(() => draft !== f.q && set({ q: draft }), 350); return () => clearTimeout(t); }, [draft]); // eslint-disable-line
   useEffect(() => { const h = () => { const n = fromHash(); setF(n); setDraft(n.q); setOffset(0); }; window.addEventListener("hashchange", h); return () => window.removeEventListener("hashchange", h); }, []);
   const items = list.data?.items || [];
@@ -206,6 +274,7 @@ export default function Iocs({ me }) {
           <Field label="Related CVE"><input value={f.cve} onChange={(e) => set({ cve: e.target.value.toUpperCase() })} placeholder="CVE-2024-3400" /></Field>
           <Field label="False positives"><select value={f.fp} onChange={(e) => set({ fp: e.target.value })}><option value="exclude">Hide</option><option value="include">Show with others</option><option value="only">Only false positives</option></select></Field>
           <label className="check"><input type="checkbox" checked={f.blocklisted} onChange={(e) => set({ blocklisted: e.target.checked })} /> Only on the internal blocklist</label>
+          <label className="check"><input type="checkbox" checked={f.multi_source_ip} onChange={(e) => set({ multi_source_ip: e.target.checked })} /> Only indicators in &gt;1 source</label>
         </div>
       )}
       <div className="bar2">
@@ -228,7 +297,7 @@ export default function Iocs({ me }) {
           {list.data && list.data.total > items.length && <Button kind="ghost" onClick={() => confirm(`Add all ${num(list.data.total)} matching indicators to the blocklist?`) && bulk("blocklist", true)}>Blocklist all {num(list.data.total)} matches</Button>}
         </div>
       )}
-      {mapOn && (map.data ? (map.data.countries.length ? <WorldMap data={map.data} onPick={(c) => set({ country: c, types: ["ip"] })} /> :
+      {mapOn && (map.data ? (map.data.countries.length ? <WorldMap data={map.data} selectedCountry={f.country} canBack={mapHistory.length > 0} onBack={backMapCountry} onPick={pickMapCountry} items={items} loadingItems={!list.data && !list.error} onOpen={setOpen} /> :
         <Empty title="No located IPs">No IP indicators have a country yet. Turn on the GeoIP source in Administration, or place DB-IP CSV files in the geoip folder.</Empty>) : <p className="muted">Loading map…</p>)}
       <ErrorNote error={list.error} />
       <div className="tablewrap">

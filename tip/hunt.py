@@ -24,10 +24,10 @@ def host_of_url(url):
     return strip_scheme(url).split("/")[0].split("?")[0].split(":")[0].lower()
 
 
-def collect(db, since, until, per_type=250, min_score=80):
+def collect(db, since, until, per_type=250, min_score=80, min_sources=2):
     """The best `per_type` indicators overall across all types that a source first reported inside the range."""
     filters = {"types": list(KINDS), "identified_from": since or "", "identified_to": until or "", "active": True,
-               "active_days": 0, "active_max": per_type, "min_confidence": min_score}
+               "active_days": 0, "active_max": per_type, "min_confidence": min_score, "min_sources": min_sources}
     _, rows = query.list_iocs(db, filters, sort="confidence", order="desc", limit=per_type)
     out = {kind: [] for kind in KINDS}
     for r in rows:
@@ -250,8 +250,8 @@ def custom(template, iocs, lookback):
     return out
 
 
-def build(db, since, until, per_type, min_score, lookback, templates):
-    iocs = collect(db, since, until, per_type, min_score)
+def build(db, since, until, per_type, min_score, lookback, templates, min_sources=2):
+    iocs = collect(db, since, until, per_type, min_score, min_sources)
     siems = [
         {"id": "sentinel", "name": "Microsoft Sentinel", "language": "KQL", "queries": sentinel(iocs, lookback), "builtin": True},
         {"id": "crowdstrike", "name": "CrowdStrike Falcon", "language": "CQL (LogScale / Next-Gen SIEM)",
