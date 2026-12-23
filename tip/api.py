@@ -304,6 +304,36 @@ def ioc_map(req):
     return {"countries": rows, "unlocated": unknown}
 
 
+@route("/api/iocs/ingested")
+def ioc_ingested(req):
+    db = req.db
+    since, until = req.span()
+    summary = {
+        "h1": db.scalar("SELECT COUNT(*) FROM iocs WHERE archived=0 AND created>=?", (ago(hours=1),)),
+        "h24": db.scalar("SELECT COUNT(*) FROM iocs WHERE archived=0 AND created>=?", (ago(hours=24),)),
+        "d7": db.scalar("SELECT COUNT(*) FROM iocs WHERE archived=0 AND created>=?", (ago(days=7),)),
+    }
+    if since or until:
+        w, p = ["archived=0"], []
+        if since:
+            w.append("created>=?")
+            p.append(since)
+        if until:
+            w.append("created<=?")
+            p.append(until)
+        summary["range"] = db.scalar(f"SELECT COUNT(*) FROM iocs WHERE {' AND '.join(w)}", p)
+    ioc_sources = [k for k, cls in REGISTRY.items() if cls.category == "IOC"]
+    marks = ",".join("?" * len(ioc_sources)) if ioc_sources else "''"
+    runs = db.query(
+        f"SELECT source, started, ok, fetched, created, duration_ms FROM collector_runs "
+        f"WHERE source IN ({marks}) AND created > 0 ORDER BY started DESC LIMIT 20",
+        ioc_sources,
+    )
+    for r in runs:
+        r["label"] = label_for(r["source"])
+    return {"summary": summary, "runs": runs}
+
+
 @route("/api/iocs/{id:int}")
 def ioc_detail(req):
     row = req.db.one("SELECT * FROM iocs WHERE id=?", (req.args["id"],))

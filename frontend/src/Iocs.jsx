@@ -4,7 +4,7 @@ import { useRange } from "./range";
 import { CENTROIDS } from "./countries";
 import { WORLD_COUNTRIES } from "./world_paths";
 import {
-  Button, Drawer, Empty, ErrorNote, Field, Modal, Mono, MultiSelect, Pager, Score, Sev, Tag, Time, TYPE_NAME,
+  Button, Drawer, Empty, ErrorNote, Field, Modal, Mono, MultiSelect, Pager, Score, Section, Sev, Tag, Time, TYPE_NAME,
   copyText, fmtTime, num, useAsync, useToast,
 } from "./ui";
 
@@ -186,6 +186,7 @@ export default function Iocs({ me }) {
   const [open, setOpen] = useState(null);
   const [active, setActive] = useState(-1);
   const [mapOn, setMapOn] = useState(false);
+  const [ingestOpen, setIngestOpen] = useState(false);
   const [mapHistory, setMapHistory] = useState([]);
   const [exp, setExp] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -197,6 +198,7 @@ export default function Iocs({ me }) {
   const facets = useAsync(() => api("/api/iocs/facets"), []);
   const list = useAsync(() => api("/api/iocs", { params: { ...params, sort: sort.key, order: sort.order, limit, offset } }), [JSON.stringify(params), sort.key, sort.order, offset, version]);
   const map = useAsync(() => (mapOn ? api("/api/iocs/map", { params: mapParams }) : Promise.resolve(null)), [mapOn, JSON.stringify(mapParams), version]);
+  const ingested = useAsync(() => api("/api/iocs/ingested", { params: { from: bounds.from, to: bounds.to } }), [bounds.from, bounds.to, version]);
   const views = useAsync(() => api("/api/views"), [version]);
   const set = (patch) => { setF((x) => ({ ...x, ...patch })); setOffset(0); setSel(new Set()); setActive(-1); };
   const pickMapCountry = (c) => {
@@ -299,6 +301,34 @@ export default function Iocs({ me }) {
       )}
       {mapOn && (map.data ? (map.data.countries.length ? <WorldMap data={map.data} selectedCountry={f.country} canBack={mapHistory.length > 0} onBack={backMapCountry} onPick={pickMapCountry} items={items} loadingItems={!list.data && !list.error} onOpen={setOpen} /> :
         <Empty title="No located IPs">No IP indicators have a country yet. Turn on the GeoIP source in Administration, or place DB-IP CSV files in the geoip folder.</Empty>) : <p className="muted">Loading map…</p>)}
+      {ingested.data && (
+        <Section title="New IOCs ingested" aside={<button className="linklike" onClick={() => setIngestOpen(!ingestOpen)}>{ingestOpen ? "Hide log" : "Show ingestion log"}</button>}>
+          <div className="toolbar">
+            <button className="chip" onClick={() => set({ window: "new:1", active: false })}>Last 1h: <strong>{num(ingested.data.summary.h1)}</strong></button>
+            <button className="chip" onClick={() => set({ window: "new:24", active: false })}>Last 24h: <strong>{num(ingested.data.summary.h24)}</strong></button>
+            <button className="chip" onClick={() => set({ window: "new:168", active: false })}>Last 7d: <strong>{num(ingested.data.summary.d7)}</strong></button>
+            {ingested.data.summary.range !== undefined && <span className="muted small">Selected range ({bounds.label}): <strong>{num(ingested.data.summary.range)}</strong> new IOCs</span>}
+          </div>
+          {ingestOpen && (
+            ingested.data.runs.length ? (
+              <table className="plain" style={{ marginTop: 10 }}>
+                <thead><tr><th>When (UTC)</th><th>Source</th><th className="r">New IOCs</th><th className="r">Fetched</th><th>Duration</th></tr></thead>
+                <tbody>
+                  {ingested.data.runs.map((r, i) => (
+                    <tr key={`${r.source}-${r.started}-${i}`}>
+                      <td><Time iso={r.started} /></td>
+                      <td><button className="linklike" onClick={() => set({ sources: [r.source] })}>{r.label}</button></td>
+                      <td className="r"><strong>+{num(r.created)}</strong></td>
+                      <td className="r">{num(r.fetched)}</td>
+                      <td className="muted">{(r.duration_ms / 1000).toFixed(1)} s</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : <p className="muted small" style={{ marginTop: 8 }}>No new IOCs recorded in recent collector runs yet.</p>
+          )}
+        </Section>
+      )}
       <ErrorNote error={list.error} />
       <div className="tablewrap">
         <table className="grid" aria-label="Indicators">
