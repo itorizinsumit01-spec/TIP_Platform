@@ -181,7 +181,7 @@ function App() {
         <div className="main">
           <header className="topbar">
             <RangeBar />
-            <span className="muted">Times are UTC</span>
+            <span className="muted">Times are IST</span>
             <span className="user">{me.username} <em>{me.role}</em></span>
             {me.kind === "session" && <Button kind="ghost" onClick={() => setPw(true)}>Change password</Button>}
             {me.kind === "session" && <Button kind="ghost" onClick={async () => { await api("/api/auth/logout", { method: "POST" }); setMe(null); }}>Sign out</Button>}

@@ -312,7 +312,7 @@ export default function Iocs({ me }) {
           {ingestOpen && (
             ingested.data.runs.length ? (
               <table className="plain" style={{ marginTop: 10 }}>
-                <thead><tr><th>When (UTC)</th><th>Source</th><th className="r">New IOCs</th><th className="r">Fetched</th><th>Duration</th></tr></thead>
+                <thead><tr><th>When (IST)</th><th>Source</th><th className="r">New IOCs</th><th className="r">Fetched</th><th>Duration</th></tr></thead>
                 <tbody>
                   {ingested.data.runs.map((r, i) => (
                     <tr key={`${r.source}-${r.started}-${i}`}>

@@ -6,10 +6,10 @@ export const useToast = () => useContext(ToastCtx);
 export function fmtTime(iso) {
   if (!iso) return "never";
   const d = new Date(iso);
-  return d.toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC", hour12: false }) + "Z";
+  return d.toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata", hour12: false }) + " IST";
 }
 export function fmtDate(iso) {
-  return iso ? new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }) : "";
+  return iso ? new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" }) : "";
 }
 export function ago(iso) {
   if (!iso) return "never";
@@ -24,7 +24,7 @@ export const TYPE_NAME = { ip: "IP", domain: "Domain", url: "URL", hash: "Hash" 
 export const TYPE_PLURAL = { ip: "IPs", domain: "Domains", url: "URLs", hash: "Hashes" };
 
 export function Time({ iso, rel }) {
-  return <time dateTime={iso} title={iso ? `${iso} (UTC)` : ""}>{rel ? ago(iso) : fmtTime(iso)}</time>;
+  return <time dateTime={iso} title={iso ? `${fmtTime(iso)} (${iso})` : ""}>{rel ? ago(iso) : fmtTime(iso)}</time>;
 }
 
 const SEV_GLYPH = { critical: "◆", high: "▲", medium: "●", low: "○" };

@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { saveStore, useStore } from "./api";
+import { fmtTime } from "./ui";
 
 export const PRESETS = [["24h", "Last 24 hours", 24], ["7d", "Last 7 days", 168], ["14d", "Last 14 days", 336], ["30d", "Last 30 days", 720],
   ["90d", "Last 90 days", 2160], ["all", "All time", 0], ["custom", "Custom range", 0]];
@@ -40,12 +41,12 @@ export function RangeBar() {
       </select>
       {range.preset === "custom" && (
         <>
-          <input type="date" aria-label="From date (UTC)" value={range.from || ""} max={range.to || today} onChange={(e) => setRange({ ...range, from: e.target.value })} />
+          <input type="date" aria-label="From date (IST)" value={range.from || ""} max={range.to || today} onChange={(e) => setRange({ ...range, from: e.target.value })} />
           <span aria-hidden="true">to</span>
-          <input type="date" aria-label="To date (UTC)" value={range.to || ""} min={range.from || ""} max={today} onChange={(e) => setRange({ ...range, to: e.target.value })} />
+          <input type="date" aria-label="To date (IST)" value={range.to || ""} min={range.from || ""} max={today} onChange={(e) => setRange({ ...range, to: e.target.value })} />
         </>
       )}
-      <small className="muted" title="Indicators, advisories and CVEs identified inside this range">{bounds.from ? `since ${bounds.from.slice(0, 16).replace("T", " ")}Z` : "everything"}</small>
+      <small className="muted" title="Indicators, advisories and CVEs identified inside this range">{bounds.from ? `since ${fmtTime(bounds.from)}` : "everything"}</small>
     </div>
   );
 }
