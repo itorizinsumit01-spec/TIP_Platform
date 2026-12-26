@@ -11,6 +11,7 @@ import Hunt from "./Hunt";
 import Exports from "./Exports";
 import { RangeBar, RangeProvider } from "./range";
 import Admin from "./Admin";
+import LoginPage from "./LoginPage";
 import "./styles.css";
 
 const PAGES = [
@@ -18,28 +19,6 @@ const PAGES = [
   ["advisories", "Advisories", Advisories, "a"], ["sources", "By source", Sources, "s"], ["hunt", "Threat hunt", Hunt, "t"], ["exports", "Exports and reports", Exports, "e"], ["admin", "Administration", Admin, "x"],
 ];
 const route = () => (location.hash.replace(/^#\/?/, "").split("?")[0] || "overview");
-
-function Login({ onDone }) {
-  const [u, setU] = useState(""); const [p, setP] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
-  const submit = async (e) => {
-    e.preventDefault(); setBusy(true); setErr("");
-    try { await api("/api/auth/login", { method: "POST", body: { username: u, password: p } }); onDone(); }
-    catch (x) { setErr(x.message); }
-    setBusy(false);
-  };
-  return (
-    <main className="login">
-      <form onSubmit={submit}>
-        <h1>Threat intelligence platform</h1>
-        <p className="muted">Sign in to the SOC dashboard.</p>
-        <Field label="Username"><input autoFocus autoComplete="username" value={u} onChange={(e) => setU(e.target.value)} /></Field>
-        <Field label="Password"><input type="password" autoComplete="current-password" value={p} onChange={(e) => setP(e.target.value)} /></Field>
-        {err && <div className="notice bad" role="alert">{err}</div>}
-        <Button kind="primary" busy={busy} type="submit" disabled={!u || !p}>Sign in</Button>
-      </form>
-    </main>
-  );
-}
 
 function PasswordModal({ open, onClose }) {
   const [cur, setCur] = useState(""); const [nw, setNw] = useState(""); const [err, setErr] = useState(""); const toast = React.useContext(ToastCtx);
@@ -161,7 +140,7 @@ function App() {
   }, []);
 
   if (me === undefined) return <><CyberBg theme={theme} /><p className="muted" style={{ padding: 24, position: "relative", zIndex: 1 }}>Loading…</p></>;
-  if (me === null) return <ToastCtx.Provider value={toast}><CyberBg theme={theme} /><div className="login-wrap"><Login onDone={load} /><footer className="corner-footer">developed and crafted by <span>SUMIT KUMAR RAM</span></footer></div></ToastCtx.Provider>;
+  if (me === null) return <ToastCtx.Provider value={toast}><div className="login-wrap tip-login-wrap"><LoginPage onDone={load} /><footer className="corner-footer tip-login-footer">developed and crafted by <span>SUMIT KUMAR RAM</span></footer></div></ToastCtx.Provider>;
   const [, , Page] = PAGES.find((p) => p[0] === page) || PAGES[0];
   return (
     <ToastCtx.Provider value={toast}>

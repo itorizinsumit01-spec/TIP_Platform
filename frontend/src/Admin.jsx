@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { api } from "./api";
-import { Button, Empty, ErrorNote, Field, Health, Section, Tabs, Time, ago, copyText, num, useAsync, useToast } from "./ui";
+import { Button, Empty, ErrorNote, Field, Health, Section, Tabs, Tag, Time, ago, copyText, num, useAsync, useToast } from "./ui";
 
 const isAdmin = (me) => me.role === "admin";
 const isSenior = (me) => ["senior", "admin"].includes(me.role);
@@ -37,6 +37,9 @@ function Keys() {
   const [vals, setVals] = useState({});
   if (!data) return null;
   const info = {
+    XAI_API_KEY: ["xAI Grok API key", "From console.x.ai. High-priority source & AI report curation."],
+    GEMINI_API_KEY: ["Google Gemini API key", "From aistudio.google.com. Used by AI report builder to detect industry & curate advisories/CVEs."],
+    OPENAI_API_KEY: ["OpenAI API key", "From platform.openai.com. Alternative AI model for report industry detection & curation."],
     OTX_API_KEY: ["AlienVault OTX key", "Free at otx.alienvault.com. Needed for pulses and indicators."],
     ABUSECH_AUTH_KEY: ["abuse.ch Auth-Key", "Free at auth.abuse.ch. Needed for MalwareBazaar hashes (abuse.ch now rejects keyless downloads)."],
     NVD_API_KEY: ["NVD API key", "Optional. Raises the NVD limit from 5 to 50 requests per 30 s."],
@@ -46,9 +49,9 @@ function Keys() {
     <Section title="API keys" aside={<span className="muted">Stored encrypted. Never shown again after saving.</span>}>
       {Object.entries(info).map(([k, [label, hint]]) => (
         <div key={k} className="keyrow"><Field label={label} hint={hint}>
-          <input type="password" autoComplete="off" placeholder={data.keys[k].set ? `Set via ${data.keys[k].from}. Paste to replace.` : "Not set"} value={vals[k] || ""} onChange={(e) => setVals({ ...vals, [k]: e.target.value })} /></Field>
+          <input type="password" autoComplete="off" placeholder={data.keys?.[k]?.set ? `Set via ${data.keys[k].from}. Paste to replace.` : "Not set"} value={vals[k] || ""} onChange={(e) => setVals({ ...vals, [k]: e.target.value })} /></Field>
           <Button kind="primary" disabled={!vals[k]} onClick={() => save(k, vals[k])}>Save</Button>
-          {data.keys[k].from === "dashboard" && <Button kind="ghost" onClick={() => save(k, "")}>Remove</Button>}</div>))}
+          {data.keys?.[k]?.from === "dashboard" && <Button kind="ghost" onClick={() => save(k, "")}>Remove</Button>}</div>))}
     </Section>
   );
 }
@@ -259,11 +262,63 @@ function Audit() {
   );
 }
 
+function ApiHealth() {
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState("");
+  const { data, error, reload } = useAsync(() => api("/api/admin/api-health", { params: { q: q || undefined, status: status || undefined } }), [q, status]);
+  const fmtUp = (s) => {
+    if (s == null) return "—";
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    return h ? `${h}h ${m}m` : `${m}m ${s % 60}s`;
+  };
+  return (
+    <>
+      <Section title="API health" aside={<Button onClick={reload}>Refresh</Button>}>
+        <ErrorNote error={error} />
+        {data && (
+          <div className="health-grid">
+            <div className="stat"><span className="muted small">API Status</span><strong><Health state={data.status === "ok" ? "green" : "yellow"} label={false} /> {data.status.toUpperCase()}</strong><small className="muted">Uptime: {fmtUp(data.uptime_seconds)}</small></div>
+            <div className="stat"><span className="muted small">Database</span><strong><Health state={data.db.ok ? "green" : "red"} label={false} /> {data.db.ok ? "Connected" : "Error"}</strong><small className="muted">{num(data.db.iocs)} IOCs · {num(data.db.cves)} CVEs · {num(data.db.advisories)} Adv</small></div>
+            <div className="stat"><span className="muted small">Cache ({data.cache.backend})</span><strong><Health state={data.cache.ok ? "green" : "red"} label={false} /> {data.cache.ok ? "Healthy" : "Error"}</strong><small className="muted">Sources: {data.sources.healthy} ok · {data.sources.attention} attention</small></div>
+            <div className="stat"><span className="muted small">AI Report Models</span><strong>{Object.entries(data.ai_models).filter(([, v]) => v).map(([k]) => k.toUpperCase()).join(", ") || "Local fallback"}</strong><small className="muted">Configure keys in API keys tab</small></div>
+          </div>
+        )}
+      </Section>
+      <Section title="API request logs" aside={<span className="muted">Last {data?.logs?.length || 0} requests (in-memory)</span>}>
+        <div className="toolbar">
+          <input placeholder="Filter by path or method" aria-label="Filter API logs" value={q} onChange={(e) => setQ(e.target.value)} />
+          <select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="">All statuses</option>
+            <option value="4xx5xx">Errors (4xx / 5xx)</option>
+            <option value="200">200 OK</option>
+            <option value="401">401 Unauthorized</option>
+          </select>
+        </div>
+        <div className="tablewrap"><table className="plain"><thead><tr><th>When</th><th>Method</th><th>Path</th><th>Status</th><th className="r">Latency</th><th>Client IP</th></tr></thead>
+          <tbody>{(data?.logs || []).map((l, i) => (
+            <tr key={`${l.at}-${i}`}><td><Time iso={l.at} /></td><td className="mono">{l.method}</td><td className="mono wrap">{l.path}</td>
+              <td><Health state={l.status >= 500 ? "red" : l.status >= 400 ? "yellow" : "green"} label={false} /> <Tag>{l.status}</Tag></td>
+              <td className="r mono">{l.ms} ms</td><td className="mono">{l.ip}</td></tr>
+          ))}</tbody></table></div>
+      </Section>
+      <Section title="Collector run logs" aside={<span className="muted">Last 30 ingestion runs</span>}>
+        <div className="tablewrap"><table className="plain"><thead><tr><th>Source</th><th>Started</th><th>Status</th><th className="r">Fetched</th><th className="r">Created</th><th>Error</th></tr></thead>
+          <tbody>{(data?.runs || []).map((r) => (
+            <tr key={r.id}><td>{r.label}</td><td><Time iso={r.started_at} /></td>
+              <td><Health state={r.status === "ok" ? "green" : "red"} label={false} /> {r.status}</td>
+              <td className="r">{num(r.fetched)}</td><td className="r">{num(r.created)}</td><td className="wrap muted">{r.error || "—"}</td></tr>
+          ))}</tbody></table></div>
+      </Section>
+    </>
+  );
+}
+
 export default function Admin({ me }) {
-  const all = [["sources", "Sources", "viewer"], ["keys", "API keys", "admin"], ["alerts", "Alerts", "senior"], ["integrations", "Integrations", "senior"], ["fp", "False positives", "analyst"], ["users", "Users and tokens", "admin"], ["retention", "Retention and feeds", "admin"], ["audit", "Audit log", "admin"]];
+  const all = [["sources", "Sources", "viewer"], ["api_health", "API health & logs", "senior"], ["keys", "API keys", "admin"], ["alerts", "Alerts", "senior"], ["integrations", "Integrations", "senior"], ["fp", "False positives", "analyst"], ["users", "Users and tokens", "admin"], ["retention", "Retention and feeds", "admin"], ["audit", "Audit log", "admin"]];
   const rank = { viewer: 1, analyst: 2, senior: 3, admin: 4 };
   const tabs = all.filter(([, , r]) => rank[me.role] >= rank[r]).map(([id, label]) => [id, label]);
   const [tab, setTab] = useState(() => new URLSearchParams(location.hash.split("?")[1] || "").get("tab") || "sources");
-  const View = { sources: Sources, keys: Keys, alerts: Alerts, integrations: Integrations, fp: FalsePositives, users: Users, retention: Retention, audit: Audit }[tab] || Sources;
+  const View = { sources: Sources, api_health: ApiHealth, keys: Keys, alerts: Alerts, integrations: Integrations, fp: FalsePositives, users: Users, retention: Retention, audit: Audit }[tab] || Sources;
   return (<div className="page"><h1>Administration</h1><Tabs tabs={tabs} value={tab} onChange={setTab} /><View me={me} /></div>);
 }

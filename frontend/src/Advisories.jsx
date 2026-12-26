@@ -22,22 +22,24 @@ export default function Advisories({ me }) {
   const toast = useToast();
   const [q, setQ] = useState("");
   const [sources, setSources] = useState(() => (new URLSearchParams(location.hash.split("?")[1] || "").get("sources") || "").split(",").filter(Boolean));
-  const [industry, setIndustry] = useState("");
+  const [industry, setIndustry] = useState([]);
   const { bounds } = useRange();
   const [cve, setCve] = useState("");
   const [offset, setOffset] = useState(0);
-  const [exportIndustry, setExportIndustry] = useState("");
+  const [exportIndustry, setExportIndustry] = useState([]);
+  const [aiPrompt, setAiPrompt] = useState("");
+  const [useAi, setUseAi] = useState(true);
   const [includeExploits, setIncludeExploits] = useState(true);
   const [fmt, setFmt] = useState("xlsx");
   const [busy, setBusy] = useState(false);
   const [reportBusy, setReportBusy] = useState(false);
   const canAct = ["analyst", "senior", "admin"].includes(me?.role);
-  const { data, error } = useAsync(() => api("/api/advisories", { params: { q, sources, industry: industry || undefined, from: bounds.from, to: bounds.to, cve: cve || undefined, limit: 40, offset } }), [q, sources, industry, bounds.from, bounds.to, cve, offset]);
+  const { data, error } = useAsync(() => api("/api/advisories", { params: { q, sources, industry, from: bounds.from, to: bounds.to, cve: cve || undefined, limit: 40, offset } }), [q, sources, industry, bounds.from, bounds.to, cve, offset]);
   const industries = data?.industries || [];
   const runExport = async () => {
     setBusy(true);
     try {
-      const r = await download("/api/exports", { kind: "advisories", format: fmt, from: bounds.from, to: bounds.to, filters: { q, sources, industry: exportIndustry || undefined, cve: cve || undefined } });
+      const r = await download("/api/exports", { kind: "advisories", format: fmt, from: bounds.from, to: bounds.to, filters: { q, sources, industry: exportIndustry.length ? exportIndustry : undefined, cve: cve || undefined } });
       toast(`Exported ${num(+r.count)} advisories (${r.name})`);
     } catch (e) { toast(e.message, "bad"); }
     setBusy(false);
@@ -45,7 +47,7 @@ export default function Advisories({ me }) {
   const runAdvisoryReport = async () => {
     setReportBusy(true);
     try {
-      const r = await download("/api/exports", { kind: "advisory-report", format: "pdf", from: bounds.from, to: bounds.to, filters: { industry: exportIndustry || undefined, include_exploits: includeExploits } });
+      const r = await download("/api/exports", { kind: "advisory-report", format: "pdf", from: bounds.from, to: bounds.to, filters: { industry: exportIndustry.length ? exportIndustry : undefined, include_exploits: includeExploits, ai_prompt: aiPrompt.trim() || undefined, use_ai: useAi } });
       toast(`Cyber Threat Advisory PDF saved as ${r.name}`);
     } catch (e) { toast(e.message, "bad"); }
     setReportBusy(false);
@@ -59,26 +61,24 @@ export default function Advisories({ me }) {
         <MultiSelect label="Sources" value={sources} onChange={(v) => { setSources(v); setOffset(0); }} options={(data?.sources || []).map((s) => ({ value: s.source, label: s.label, count: s.count }))} />
         <input className="narrow" placeholder="CVE-2024-3400" aria-label="Filter by CVE" value={cve} onChange={(e) => { setCve(e.target.value.toUpperCase()); setOffset(0); }} />
       </div>
-      <Section title="By industry" aside={industry ? <button className="linklike" onClick={() => { setIndustry(""); setOffset(0); }}>Show all industries</button> : null}>
+      <Section title="By industry" aside={industry.length ? <button className="linklike" onClick={() => { setIndustry([]); setExportIndustry([]); setOffset(0); }}>Show all industries</button> : null}>
         <div className="chips" role="group" aria-label="Industry sector">
-          <button aria-pressed={!industry} className={`chip ${!industry ? "on" : ""}`} onClick={() => { setIndustry(""); setOffset(0); }}>All</button>
-          {industries.map((ind) => (
-            <button key={ind.id} aria-pressed={industry === ind.id} className={`chip ${industry === ind.id ? "on" : ""}`}
-              onClick={() => { const next = industry === ind.id ? "" : ind.id; setIndustry(next); setExportIndustry(next); setOffset(0); }}>
-              {ind.label} ({num(ind.count)})
-            </button>
-          ))}
+          <button aria-pressed={!industry.length} className={`chip ${!industry.length ? "on" : ""}`} onClick={() => { setIndustry([]); setExportIndustry([]); setOffset(0); }}>All</button>
+          {industries.map((ind) => {
+            const on = industry.includes(ind.id);
+            return (
+              <button key={ind.id} aria-pressed={on} className={`chip ${on ? "on" : ""}`}
+                onClick={() => { const next = on ? industry.filter((x) => x !== ind.id) : [...industry, ind.id]; setIndustry(next); setExportIndustry(next); setOffset(0); }}>
+                {ind.label} ({num(ind.count)})
+              </button>
+            );
+          })}
         </div>
       </Section>
       {canAct && (
-        <Section title="Export advisories" aside={<span className="muted">First select an industry, then export</span>}>
+        <Section title="Export advisories" aside={<span className="muted">Select one or more industries, then export</span>}>
           <div className="toolbar">
-            <Field label="Industry">
-              <select value={exportIndustry} onChange={(e) => setExportIndustry(e.target.value)}>
-                <option value="">All industries</option>
-                {industries.map((ind) => <option key={ind.id} value={ind.id}>{ind.label} ({num(ind.count)})</option>)}
-              </select>
-            </Field>
+            <MultiSelect label="Industries" value={exportIndustry} onChange={setExportIndustry} options={industries.map((ind) => ({ value: ind.id, label: ind.label, count: ind.count }))} />
             <Field label="Format">
               <select value={fmt} onChange={(e) => setFmt(e.target.value)}>
                 <option value="xlsx">Excel (.xlsx)</option>
@@ -87,6 +87,10 @@ export default function Advisories({ me }) {
               </select>
             </Field>
             <Button kind="primary" busy={busy} onClick={runExport}>Export</Button>
+          </div>
+          <div className="toolbar" style={{ marginTop: 10 }}>
+            <input className="search" placeholder="AI focus (optional): e.g. Hospital using Citrix, or Fintech bank" aria-label="AI report focus" value={aiPrompt} onChange={(e) => setAiPrompt(e.target.value)} />
+            <label className="check"><input type="checkbox" checked={useAi} onChange={(e) => setUseAi(e.target.checked)} /> AI industry detection &amp; curation</label>
           </div>
           <div className="toolbar" style={{ marginTop: 10 }}>
             <label className="check"><input type="checkbox" checked={includeExploits} onChange={(e) => setIncludeExploits(e.target.checked)} /> Include related exploits &amp; vulnerabilities</label>

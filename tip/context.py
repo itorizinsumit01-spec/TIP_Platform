@@ -18,7 +18,7 @@ DEFAULTS = {
     "blocklist_max_age_days": 30,
     "backup_keep": 14,
 }
-KEY_SETTINGS = ("OTX_API_KEY", "ABUSECH_AUTH_KEY", "NVD_API_KEY")
+KEY_SETTINGS = ("OTX_API_KEY", "ABUSECH_AUTH_KEY", "NVD_API_KEY", "XAI_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY")
 
 
 class Context:

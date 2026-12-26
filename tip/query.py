@@ -55,15 +55,20 @@ def advisory_where(filters):
             where.append(f"published{op}?")
             params.append(bound)
     base_clause, base_params = " AND ".join(where), list(params)
-    industry = str(f.get("industry") or "").strip()
-    if industry in INDUSTRY_MAP:
-        _, kws = INDUSTRY_MAP[industry]
+    selected = _industries_list(f.get("industry"))
+    if selected:
+        kws = list(dict.fromkeys(kw for k in selected for kw in INDUSTRY_MAP[k][1]))
         kw_clauses = " OR ".join(["(LOWER(title) LIKE ? ESCAPE '\\' OR LOWER(summary) LIKE ? ESCAPE '\\')"] * len(kws))
         where.append(f"({kw_clauses})")
         for kw in kws:
             like = _like(kw)
             params += [like, like]
     return " AND ".join(where), params, base_clause, base_params
+
+
+def _industries_list(value):
+    items = value if isinstance(value, (list, tuple)) else str(value or "").split(",")
+    return list(dict.fromkeys(s for s in (str(x).strip() for x in items) if s in INDUSTRY_MAP))
 
 
 def parse_bound(value, end=False):
@@ -285,8 +290,9 @@ def cve_where(view="all", days=0, q="", min_epss=0.0, ids=None, since=None, unti
         where.append("epss>=?")
         params.append(min_epss)
     base_clause, base_params = " AND ".join(where), list(params)
-    if industry in INDUSTRY_MAP:
-        _, kws = INDUSTRY_MAP[industry]
+    selected = _industries_list(industry)
+    if selected:
+        kws = list(dict.fromkeys(kw for k in selected for kw in INDUSTRY_MAP[k][1]))
         kw_clauses = " OR ".join(["(LOWER(COALESCE(vendor,'')) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(product,'')) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(description,'')) LIKE ? ESCAPE '\\')"] * len(kws))
         where.append(f"({kw_clauses})")
         for kw in kws:

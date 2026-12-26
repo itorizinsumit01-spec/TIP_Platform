@@ -2,6 +2,7 @@
 import html
 import re
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
@@ -58,16 +59,111 @@ def _fmt_day(iso_str):
         return str(iso_str or "")[:10]
 
 
-def _draw_logo(c, x, y, size=18):
+def _defang_ioc(value, ioc_type=""):
+    s = _clean(value, 64)
+    s = re.sub(r"^https?://", lambda m: "hxxps://" if m.group(0).lower().startswith("https") else "hxxp://", s, flags=re.I)
+    if ioc_type in ("ip", "domain", "url") or "." in s:
+        s = s.replace(".", "[.]")
+    return s
+
+
+def _impact_and_recommendation(a, cve_map, inds):
+    linked = [cve_map[cid] for cid in a.get("cves", []) if cid in cve_map]
+    text = f"{a.get('title', '')} {a.get('summary', '')}".lower()
+
+    # Detailed Impact
+    imp_parts = []
+    if any(v.get("kev_ransomware") for v in linked) or "ransomware" in text:
+        imp_parts.append(
+            "Confirmed or high risk of ransomware deployment, data encryption, double-extortion, "
+            "and prolonged operational downtime across enterprise environments."
+        )
+    if any(v.get("kev") for v in linked) or any(k in text for k in ("actively exploited", "zero-day", "0-day", "in the wild")):
+        imp_parts.append(
+            "Active exploitation has been observed in the wild, significantly elevating the likelihood "
+            "of rapid weaponization and opportunistic targeting."
+        )
+    cvss_vals = [v["cvss"] for v in linked if v.get("cvss") is not None]
+    epss_vals = [v["epss"] for v in linked if v.get("epss") is not None]
+    if cvss_vals or epss_vals:
+        sev = []
+        if cvss_vals:
+            sev.append(f"CVSS up to {max(cvss_vals)}")
+        if epss_vals:
+            sev.append(f"EPSS up to {round(max(epss_vals) * 100, 1)}%")
+        imp_parts.append(f"Technical severity is rated critical/high ({', '.join(sev)}), enabling potential privilege escalation, lateral movement, or unauthorized data access.")
+    prods = list(dict.fromkeys(_clean(f"{v.get('vendor') or ''} {v.get('product') or ''}", 45) for v in linked if v.get("vendor") or v.get("product")))
+    if prods:
+        imp_parts.append(f"Exposed technologies include {', '.join(prods[:4])}.")
+    if not imp_parts:
+        if any(k in text for k in ("rce", "remote code", "arbitrary code", "command execution")):
+            imp_parts.append(
+                "Successful exploitation may allow remote code execution, persistent backdoor installation, "
+                "and full compromise of affected hosts without user interaction."
+            )
+        elif any(k in text for k in ("phish", "credential", "stealer", "session", "token", "mfa")):
+            imp_parts.append(
+                "Threat actors can harvest credentials, hijack active sessions, and bypass standard authentication controls "
+                "to gain unauthorized access to internal applications and cloud tenants."
+            )
+        elif any(k in text for k in ("dos", "denial of service", "ddos")):
+            imp_parts.append(
+                "Exploitation can exhaust system resources and degrade availability of customer-facing and internal services."
+            )
+        else:
+            imp_parts.append(
+                "Organizations face heightened risk of unauthorized system access, sensitive data exposure, "
+                "and downstream service disruption if vulnerable assets remain unmitigated."
+            )
+    imp_parts.append(f"Primary affected sectors: {inds}.")
+    impact = " ".join(imp_parts)
+
+    # Detailed Recommendation
+    rec_parts = []
+    kev_actions = list(dict.fromkeys(_clean(v.get("kev_action"), 180) for v in linked if v.get("kev_action")))
+    if kev_actions:
+        rec_parts.append("Immediate Remediation: " + " ".join(kev_actions[:2]))
+    elif a.get("cves"):
+        rec_parts.append(
+            f"Immediate Remediation: Prioritize patching or applying vendor-supplied mitigations for {', '.join(a['cves'][:5])}, "
+            f"and inventory all internet-facing and internal instances to verify exposure."
+        )
+    else:
+        rec_parts.append(
+            "Immediate Remediation: Review the vendor advisory, apply available security updates or configuration workarounds, "
+            "and restrict exposure of affected services to trusted networks only."
+        )
+
+    if "ransomware" in text or any(v.get("kev_ransomware") for v in linked):
+        rec_parts.append(
+            "Hardening & Resilience: Validate offline/immutable backups, enforce phishing-resistant MFA on privileged and remote access, "
+            "and segment critical workloads to contain lateral movement."
+        )
+    elif any(k in text for k in ("phish", "credential", "stealer", "session", "token")):
+        rec_parts.append(
+            "Identity & Access Controls: Enforce phishing-resistant MFA, revoke suspicious active sessions/tokens, "
+            "and block malicious sender domains and URLs at email and web gateways."
+        )
+    else:
+        rec_parts.append(
+            "SOC Detection & Hunting: Hunt across EDR, firewall, and authentication logs for exploitation artifacts, "
+            "unexpected child processes, and outbound C2 connections linked to this campaign."
+        )
+    rec = " ".join(rec_parts)
+
+    return impact, rec
+
+
+def _draw_logo(c, x, y, size=18, dark=False):
     c.saveState()
     c.setFont("Helvetica-Bold", size)
     c.setFillColor(C_ORANGE)
     c.drawString(x, y, "i")
-    c.setFillColor(C_BLUE_DARK)
+    c.setFillColor(colors.HexColor("#93C5FD") if dark else C_BLUE_DARK)
     c.drawString(x + size * 0.28, y, "t")
-    c.setFillColor(C_BLUE)
+    c.setFillColor(colors.HexColor("#60A5FA") if dark else C_BLUE)
     c.drawString(x + size * 0.62, y, "o")
-    c.setFillColor(C_NAVY)
+    c.setFillColor(colors.white if dark else C_NAVY)
     c.drawString(x + size * 1.18, y, "rizin")
     c.restoreState()
 
@@ -188,11 +284,6 @@ def _draw_cover(c, date_label, industry_label):
     c.setFillColor(colors.HexColor("#FEF3C7"))
     c.drawString(36, H * 0.58, "Cyber Threat Advisory")
 
-    if industry_label:
-        c.setFont("Helvetica-Bold", 15)
-        c.setFillColor(colors.white)
-        c.drawString(38, H * 0.58 - 32, f"Sector Focus: {industry_label}")
-
     # Date banner
     pb = c.beginPath()
     pb.moveTo(0, 56)
@@ -224,17 +315,17 @@ def _draw_thank_you(c, page_num, generated_at):
     # Right summary card
     c.setFillColor(C_NAVY)
     c.roundRect(360, 100, 540, 320, 12, stroke=0, fill=1)
-    _draw_logo(c, 400, 360, size=26)
+    _draw_logo(c, 400, 360, size=26, dark=True)
     c.setFillColor(colors.white)
     c.setFont("Helvetica-Bold", 16)
     c.drawString(400, 315, "Weekly Threat Intelligence & Advisory Briefing")
     c.setFont("Helvetica", 11)
     c.setFillColor(colors.HexColor("#CBD5E1"))
-    c.drawString(400, 285, "Automated weekly threat intelligence compiled from curated public feeds,")
-    c.drawString(400, 267, "CISA KEV, NIST NVD, FIRST EPSS, and industry-mapped advisories.")
+    c.drawString(400, 285, "Actionable cyber threat intelligence, vulnerability prioritization,")
+    c.drawString(400, 267, "and proactive defense guidance curated for your security operations.")
     c.setFillColor(colors.HexColor("#7DD3FC"))
     c.setFont("Helvetica-Bold", 11)
-    c.drawString(400, 220, "Recommended Cadence: Weekly Review & Patch Prioritization")
+    c.drawString(400, 222, "Recommended Cadence: Weekly Review & Patch Prioritization")
     c.restoreState()
 
 
@@ -256,22 +347,55 @@ def _draw_table_slide(c, title, page_num, col_widths, headers, rows_data, header
     tbl.drawOn(c, 48, H - 72 - th)
 
 
-def build_advisory_pdf(path, db, industry="", since=None, until=None, include_exploits=True, max_advisories=40):
+def build_advisory_pdf(path, db, industry="", since=None, until=None, include_exploits=True, max_advisories=40, ctx=None, ai_prompt="", use_ai=True):
     """Build a 16:9 Cyber Threat Advisory PDF for the chosen industry & 1-week window."""
     lo = since or ago(days=7)
     hi = until or iso()
-    industry = (industry or "").strip()
-    industry_label = INDUSTRY_MAP[industry][0] if industry in INDUSTRY_MAP else ""
+    from .query import _industries_list
+    selected_inds = _industries_list(industry)
+    ai_info = {"provider": None, "industries": selected_inds, "executive_note": "", "priority_advisory_ids": [], "priority_cves": [], "custom_advisories": []}
+    if use_ai and (ai_prompt or (ctx is not None and not ctx.config.offline)):
+        try:
+            from .ai_report import analyze_for_report
+            ai_info = analyze_for_report(ctx, db, ai_prompt=ai_prompt, selected_inds=selected_inds, lo=lo, hi=hi)
+            if ai_info.get("industries"):
+                selected_inds = ai_info["industries"]
+        except Exception:
+            pass
+
+    industry_label = ", ".join(INDUSTRY_MAP[k][0] for k in selected_inds)
+    industry_param = ",".join(selected_inds)
     date_label = f"{_fmt_day(lo)} to {_fmt_day(hi)}"
 
-    clause, params, _, _ = advisory_where({"since": lo, "until": hi, "industry": industry})
+    clause, params, _, _ = advisory_where({"since": lo, "until": hi, "industry": industry_param})
     adv_rows = db.query(
         f"SELECT id, source, title, url, summary, published, cve_ids FROM advisories WHERE {clause} "
-        f"ORDER BY published DESC LIMIT ?", [*params, max_advisories]
+        f"ORDER BY CASE WHEN source='cisa_advisories' THEN 0 WHEN source='grok' THEN 1 ELSE 2 END, published DESC LIMIT ?",
+        [*params, max_advisories],
     )
+    # Ensure industry-matched CISA advisories are prioritized even if published before the selected window
+    cisa_clause, cisa_params, _, _ = advisory_where({"industry": industry_param})
+    seen_adv = {r["id"] for r in adv_rows}
+    cisa_extra = [
+        r for r in db.query(
+            f"SELECT id, source, title, url, summary, published, cve_ids FROM advisories "
+            f"WHERE {cisa_clause} AND source='cisa_advisories' ORDER BY published DESC LIMIT 12",
+            cisa_params,
+        )
+        if r["id"] not in seen_adv
+    ]
+    if cisa_extra:
+        cisa_in_range = [r for r in adv_rows if r["source"] == "cisa_advisories"]
+        others = [r for r in adv_rows if r["source"] != "cisa_advisories"]
+        adv_rows = (cisa_in_range + cisa_extra + others)[:max_advisories]
 
-    # Collect linked CVEs from advisories + industry-matched CVEs if include_exploits is enabled
-    linked_cve_ids = []
+    # Prioritize AI-selected advisories and prepend any AI-generated advisories
+    ai_prio_set = set(ai_info.get("priority_advisory_ids") or [])
+    if ai_prio_set:
+        adv_rows = sorted(adv_rows, key=lambda r: 0 if r["id"] in ai_prio_set else 1)
+
+    # Collect linked CVEs from advisories + AI priority CVEs + industry-matched CVEs
+    linked_cve_ids = list(ai_info.get("priority_cves") or [])
     for a in adv_rows:
         a["label"] = label_for(a["source"])
         a["cves"] = [c for c in (a["cve_ids"] or "").split(",") if c]
@@ -279,6 +403,13 @@ def build_advisory_pdf(path, db, industry="", since=None, until=None, include_ex
         for cid in a["cves"]:
             if cid not in linked_cve_ids:
                 linked_cve_ids.append(cid)
+
+    if ai_info.get("custom_advisories"):
+        for ca in ai_info["custom_advisories"]:
+            for cid in ca.get("cves", []):
+                if cid not in linked_cve_ids:
+                    linked_cve_ids.append(cid)
+        adv_rows = (ai_info["custom_advisories"] + adv_rows)[:max_advisories]
 
     cve_map = {}
     if linked_cve_ids:
@@ -288,40 +419,75 @@ def build_advisory_pdf(path, db, industry="", since=None, until=None, include_ex
 
     exploit_rows = []
     if include_exploits:
-        _, ind_cves = list_cves(db, view="both", since=lo, until=hi, industry=industry, sort="priority", limit=60)
-        merged = {v["cve_id"]: v for v in list(cve_map.values()) + ind_cves}
+        # 1. CISA KEV (Must Patch) for the selected industry (range first, then overall top KEVs for industry)
+        _, kev_range = list_cves(db, view="kev", since=lo, until=hi, industry=industry_param, sort="priority", limit=35)
+        kev_all = []
+        if len(kev_range) < 25:
+            _, kev_all = list_cves(db, view="kev", industry=industry_param, sort="priority", limit=35)
+        # 2. Critical (CVSS 9.0+) for the selected industry (range first, then recent 30d fallback)
+        _, crit_range = list_cves(db, view="critical", since=lo, until=hi, industry=industry_param, sort="priority", limit=35)
+        crit_fallback = []
+        if len(crit_range) < 20:
+            _, crit_fallback = list_cves(db, view="critical", days=30, industry=industry_param, sort="priority", limit=30)
+
+        merged = {}
+        for v in list(cve_map.values()) + kev_range + kev_all + crit_range + crit_fallback:
+            merged[v["cve_id"]] = v
+
         exploit_rows = sorted(
             merged.values(),
-            key=lambda x: (x["priority"], -(x["epss"] or 0), -(x["cvss"] or 0)),
+            key=lambda x: (
+                0 if x.get("kev_ransomware") else 1,
+                0 if x.get("kev") else 1,
+                x["priority"],
+                -(x["epss"] or 0),
+                -(x["cvss"] or 0),
+            ),
         )[:50]
 
-    # Collect related IOCs (linked to those CVEs first, then top multi-source IOCs in the range)
+    # Collect related IOCs (linked to those CVEs first, then balanced across IP/Domain/URL/Hash with max 2 URLs per host)
     ioc_rows = []
     seen_iocs = set()
+    host_counts = {}
+
+    def _add_ioc(r, context_str):
+        if r["id"] in seen_iocs:
+            return False
+        if r["type"] == "url":
+            host = urlsplit(r["value"]).netloc.lower()
+            if host and host_counts.get(host, 0) >= 2:
+                return False
+            if host:
+                host_counts[host] = host_counts.get(host, 0) + 1
+        seen_iocs.add(r["id"])
+        ioc_rows.append({"value": r["value"], "type": r["type"], "context": context_str, "confidence": r["confidence"], "id": r["id"]})
+        return True
+
     if cve_map:
         marks = ",".join("?" * len(cve_map))
         for r in db.query(
             f"SELECT DISTINCT i.id, i.type, i.value, i.confidence, i.tags, x.cve_id "
             f"FROM ioc_cves x JOIN iocs i ON i.id=x.ioc_id "
             f"WHERE x.cve_id IN ({marks}) AND i.is_fp=0 AND i.archived=0 "
-            f"ORDER BY i.confidence DESC LIMIT 60",
+            f"ORDER BY i.confidence DESC LIMIT 120",
             list(cve_map.keys()),
         ):
-            if r["id"] not in seen_iocs:
-                seen_iocs.add(r["id"])
-                ioc_rows.append({"value": r["value"], "type": r["type"], "context": r["cve_id"], "confidence": r["confidence"], "id": r["id"]})
+            _add_ioc(r, r["cve_id"])
+            if len(ioc_rows) >= 42:
+                break
 
-    if len(ioc_rows) < 70:
+    for ioc_type in ("ip", "domain", "url", "hash"):
+        added_for_type = 0
         for r in db.query(
             "SELECT id, type, value, confidence, tags FROM iocs "
-            "WHERE is_fp=0 AND archived=0 AND source_count>1 AND last_seen>=? "
-            "ORDER BY confidence DESC, source_count DESC, id DESC LIMIT ?",
-            (lo, 100),
+            "WHERE type=? AND is_fp=0 AND archived=0 AND last_seen>=? "
+            "ORDER BY source_count DESC, confidence DESC, last_seen DESC, id DESC LIMIT 120",
+            (ioc_type, lo),
         ):
-            if r["id"] not in seen_iocs:
-                seen_iocs.add(r["id"])
-                ioc_rows.append({"value": r["value"], "type": r["type"], "context": ", ".join(t for t in (r["tags"] or "").split(",") if t)[:60] or "Multi-source IOC", "confidence": r["confidence"], "id": r["id"]})
-            if len(ioc_rows) >= 84:
+            ctx_str = ", ".join(t for t in (r["tags"] or "").split(",") if t)[:60] or "Active Threat IOC"
+            if _add_ioc(r, ctx_str):
+                added_for_type += 1
+            if added_for_type >= 14 or len(ioc_rows) >= 70:
                 break
 
     # Attach source labels to IOCs
@@ -397,6 +563,8 @@ def build_advisory_pdf(path, db, industry="", since=None, until=None, include_ex
         [Paragraph("<b>Threat Intel IOC</b>", S_CELL_BOLD), _p(f"{len(ioc_rows)} high-confidence indicators included in this report")],
         [Paragraph("<b>Recommendations</b>", S_CELL_BOLD), _p(" | ".join(recs))],
     ]
+    if ai_info.get("executive_note"):
+        exec_rows.insert(2, [Paragraph(f"<b>AI Threat Brief ({escape((ai_info.get('provider') or 'AI').upper())})</b>", S_CELL_BOLD), _p(ai_info["executive_note"])])
     _draw_chrome(c, "Executive Summary", page_num)
     etbl = Table(exec_rows, colWidths=[185, W - 325])
     etbl.setStyle(TableStyle([
@@ -436,11 +604,28 @@ def build_advisory_pdf(path, db, industry="", since=None, until=None, include_ex
         meta_p.drawOn(c, 70, y - mh)
         y -= mh + 8
 
-        sum_text = _clean(a["summary"], 1100) or "No summary provided by the source feed."
+        sum_text = _clean(a["summary"], 1400) or "No summary provided by the source feed."
         sp = Paragraph(f"<b>Summary:</b> {escape(sum_text)}", S_BODY)
-        _, sh = sp.wrapOn(c, W - 140, 210)
+        _, sh = sp.wrapOn(c, W - 140, 175)
         sp.drawOn(c, 70, y - sh)
-        y -= sh + 10
+        y -= sh + 8
+
+        impact_text, rec_text = _impact_and_recommendation(a, cve_map, inds)
+        if a.get("ai_impact"):
+            impact_text = a["ai_impact"]
+        if a.get("ai_recommendation"):
+            rec_text = a["ai_recommendation"]
+        ip = Paragraph(f"<b>Impact:</b> {escape(impact_text)}", S_SMALL)
+        _, ih = ip.wrapOn(c, W - 140, 120)
+        if y - ih >= 52:
+            ip.drawOn(c, 70, y - ih)
+            y -= ih + 6
+
+        recp = Paragraph(f"<b>Recommendation:</b> {escape(rec_text)}", S_SMALL)
+        _, rech = recp.wrapOn(c, W - 140, 120)
+        if y - rech >= 52:
+            recp.drawOn(c, 70, y - rech)
+            y -= rech + 8
 
         if a["cves"] and y > 130:
             cve_lines = []
@@ -475,7 +660,7 @@ def build_advisory_pdf(path, db, industry="", since=None, until=None, include_ex
             for v in chunk:
                 prod = _clean(" ".join(x for x in (v.get("vendor"), v.get("product")) if x), 42) or "—"
                 score = f"CVSS {v['cvss'] or '—'} / EPSS {round(v['epss'] * 100, 1)}%" if v.get("epss") is not None else f"CVSS {v.get('cvss') or '—'}"
-                kev = "KEV (Ransomware)" if v.get("kev_ransomware") else ("CISA KEV" if v.get("kev") else "Critical")
+                kev = "KEV (Ransomware)" if v.get("kev_ransomware") else ("CISA KEV (Must Patch)" if v.get("kev") else "Critical (CVSS 9+)")
                 act = _clean(v.get("kev_action") or v.get("description"), 95) or "Apply vendor security update."
                 rows_data.append([_p(v["cve_id"], S_CELL), _p(v["priority"], S_CELL), _p(prod, S_CELL), _p(score, S_CELL), _p(kev, S_CELL), _p(act, S_CELL)])
             _draw_table_slide(
@@ -494,7 +679,7 @@ def build_advisory_pdf(path, db, industry="", since=None, until=None, include_ex
         for idx in range(0, len(ioc_rows), per_page):
             chunk = ioc_rows[idx: idx + per_page]
             rows_data = [
-                [_p(_clean(r["value"], 64), S_CELL), _p(type_names.get(r["type"], r["type"]), S_CELL),
+                [_p(_defang_ioc(r["value"], r["type"]), S_CELL), _p(type_names.get(r["type"], r["type"]), S_CELL),
                  _p(_clean(r["context"], 55), S_CELL), _p(_clean(r["sources"], 40), S_CELL)]
                 for r in chunk
             ]

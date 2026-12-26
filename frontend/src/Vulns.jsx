@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api, download } from "./api";
 import { useRange } from "./range";
-import { Button, Empty, ErrorNote, Field, Pager, Section, Tabs, Tag, Time, fmtDate, num, useAsync, useToast } from "./ui";
+import { Button, Empty, ErrorNote, Field, MultiSelect, Pager, Section, Tabs, Tag, Time, fmtDate, num, useAsync, useToast } from "./ui";
 
 const TABS = [["kev", "CISA KEV: must patch"], ["c7", "Critical, last 7 days"], ["c30", "Critical, last 30 days"], ["both", "All tracked"]];
 const INDUSTRY_LABELS = {
@@ -53,8 +53,8 @@ export default function Vulns({ me }) {
   const [q, setQ] = useState(initialQ);
   const [sort, setSort] = useState("priority");
   const [minEpss, setMinEpss] = useState(0);
-  const [industry, setIndustry] = useState("");
-  const [exportIndustry, setExportIndustry] = useState("");
+  const [industry, setIndustry] = useState([]);
+  const [exportIndustry, setExportIndustry] = useState([]);
   const [offset, setOffset] = useState(0);
   const [picked, setPicked] = useState(null);
   const [openId, setOpenId] = useState(null);
@@ -63,7 +63,7 @@ export default function Vulns({ me }) {
   useEffect(() => { setOffset(0); }, [tab, q, sort, minEpss, industry, picked]);
   const view = tab === "kev" ? "kev" : tab === "both" ? "both" : "critical";
   const days = tab === "c7" ? 7 : tab === "c30" ? 30 : 0;
-  const list = useAsync(() => api("/api/cves", { params: { view, days, q, sort, min_epss: minEpss || undefined, industry: industry || undefined, ids: picked?.ids, from: bounds.from, to: bounds.to, limit: 50, offset } }), [view, days, q, sort, minEpss, industry, picked, offset, bounds.from, bounds.to]);
+  const list = useAsync(() => api("/api/cves", { params: { view, days, q, sort, min_epss: minEpss || undefined, industry, ids: picked?.ids, from: bounds.from, to: bounds.to, limit: 50, offset } }), [view, days, q, sort, minEpss, industry, picked, offset, bounds.from, bounds.to]);
   const c = list.data?.counts;
   const industries = list.data?.industries || [];
   const canAct = ["analyst", "senior", "admin"].includes(me.role);
@@ -76,7 +76,7 @@ export default function Vulns({ me }) {
   const runExport = async () => {
     setBusy(true);
     try {
-      const r = await download("/api/exports", { kind: "cves", format: fmt, days, from: bounds.from, to: bounds.to, filters: { view, days, q, min_epss: minEpss || undefined, industry: exportIndustry || undefined, ids: picked?.ids } });
+      const r = await download("/api/exports", { kind: "cves", format: fmt, days, from: bounds.from, to: bounds.to, filters: { view, days, q, min_epss: minEpss || undefined, industry: exportIndustry.length ? exportIndustry : undefined, ids: picked?.ids } });
       toast(`Exported ${num(+r.count)} CVEs (${r.name})`);
     } catch (e) { toast(e.message, "bad"); }
     setBusy(false);
@@ -98,26 +98,24 @@ export default function Vulns({ me }) {
         <select aria-label="Minimum EPSS" value={minEpss} onChange={(e) => setMinEpss(+e.target.value)}>
           <option value="0">Any EPSS</option><option value="0.01">EPSS 1% or more</option><option value="0.1">EPSS 10% or more</option><option value="0.5">EPSS 50% or more</option></select>
       </div>
-      <Section title="By industry" aside={industry ? <button className="linklike" onClick={() => setIndustry("")}>Show all industries</button> : null}>
+      <Section title="By industry" aside={industry.length ? <button className="linklike" onClick={() => { setIndustry([]); setExportIndustry([]); }}>Show all industries</button> : null}>
         <div className="chips" role="group" aria-label="Industry sector">
-          <button aria-pressed={!industry} className={`chip ${!industry ? "on" : ""}`} onClick={() => setIndustry("")}>All</button>
-          {industries.map((ind) => (
-            <button key={ind.id} aria-pressed={industry === ind.id} className={`chip ${industry === ind.id ? "on" : ""}`}
-              onClick={() => { const next = industry === ind.id ? "" : ind.id; setIndustry(next); setExportIndustry(next); }}>
-              {ind.label} ({num(ind.count)})
-            </button>
-          ))}
+          <button aria-pressed={!industry.length} className={`chip ${!industry.length ? "on" : ""}`} onClick={() => { setIndustry([]); setExportIndustry([]); }}>All</button>
+          {industries.map((ind) => {
+            const on = industry.includes(ind.id);
+            return (
+              <button key={ind.id} aria-pressed={on} className={`chip ${on ? "on" : ""}`}
+                onClick={() => { const next = on ? industry.filter((x) => x !== ind.id) : [...industry, ind.id]; setIndustry(next); setExportIndustry(next); }}>
+                {ind.label} ({num(ind.count)})
+              </button>
+            );
+          })}
         </div>
       </Section>
       {canAct && (
-        <Section title="Export vulnerabilities" aside={<span className="muted">First select an industry, then export</span>}>
+        <Section title="Export vulnerabilities" aside={<span className="muted">Select one or more industries, then export</span>}>
           <div className="toolbar">
-            <Field label="Industry">
-              <select value={exportIndustry} onChange={(e) => setExportIndustry(e.target.value)}>
-                <option value="">All industries</option>
-                {industries.map((ind) => <option key={ind.id} value={ind.id}>{ind.label} ({num(ind.count)})</option>)}
-              </select>
-            </Field>
+            <MultiSelect label="Industries" value={exportIndustry} onChange={setExportIndustry} options={industries.map((ind) => ({ value: ind.id, label: ind.label, count: ind.count }))} />
             <Field label="Format">
               <select value={fmt} onChange={(e) => setFmt(e.target.value)}>
                 <option value="xlsx">Excel (.xlsx)</option>

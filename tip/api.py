@@ -3,9 +3,10 @@ import json
 import logging
 import re
 import threading
-from datetime import datetime, timedelta
-from collections import Counter
+import time
+from collections import Counter, deque
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from starlette.applications import Starlette
@@ -27,6 +28,8 @@ MAX_BODY = 2 * 1024 * 1024
 ROUTES = []
 ROUTE_DOCS = []   # (path, methods, minimum role, first docstring line) for docs/API.md
 CAP = {"read": "viewer", "act": "analyst", "manage": "senior", "admin": "admin"}
+_STARTED_AT = time.monotonic()
+_API_LOGS = deque(maxlen=250)
 
 
 class ApiError(Exception):
@@ -1028,6 +1031,72 @@ def audit_log(req):
 
 # ------------------------------------------------------------------ health, metrics, static
 
+@route("/api/admin/api-health", need="manage")
+def api_health(req):
+    """API health status, DB/cache/source diagnostics, recent API request logs, and collector run logs."""
+    db_ok = True
+    db_counts = {}
+    try:
+        req.db.scalar("SELECT 1")
+        db_counts = {
+            "iocs": req.db.scalar("SELECT COUNT(*) FROM iocs WHERE archived=0") or 0,
+            "cves": req.db.scalar("SELECT COUNT(*) FROM cves") or 0,
+            "advisories": req.db.scalar("SELECT COUNT(*) FROM advisories") or 0,
+        }
+    except Exception:
+        db_ok = False
+
+    cache_ok = True
+    try:
+        req.ctx.cache.set("health:ping", "1", 10)
+        cache_ok = req.ctx.cache.get("health:ping") == "1"
+    except Exception:
+        cache_ok = False
+
+    rows = req.db.query("SELECT * FROM source_state")
+    healthy = attention = disabled = 0
+    for r in rows:
+        if r["name"] not in REGISTRY:
+            continue
+        color, _ = runner.health(r, REGISTRY[r["name"]], req.ctx)
+        if color == "green":
+            healthy += 1
+        elif color == "grey":
+            disabled += 1
+        else:
+            attention += 1
+
+    q_filter = req.q.get("q", "").strip().lower()
+    status_filter = req.q.get("status", "").strip()
+    logs = list(_API_LOGS)
+    if q_filter:
+        logs = [x for x in logs if q_filter in x["path"].lower() or q_filter in x["method"].lower()]
+    if status_filter == "4xx5xx":
+        logs = [x for x in logs if x["status"] >= 400]
+    elif status_filter.isdigit():
+        logs = [x for x in logs if x["status"] == int(status_filter)]
+
+    runs = [
+        {**dict(r), "started_at": r["started"], "status": "ok" if r["ok"] else "failed", "label": label_for(r["source"])}
+        for r in req.db.query("SELECT id, source, started, ok, fetched, created, duration_ms, error FROM collector_runs ORDER BY id DESC LIMIT 30")
+    ]
+
+    return {
+        "status": "ok" if (db_ok and cache_ok) else "degraded",
+        "uptime_seconds": int(time.monotonic() - _STARTED_AT),
+        "db": {"ok": db_ok, **db_counts},
+        "cache": {"ok": cache_ok, "backend": "redis" if req.ctx.config.redis_url else "memory"},
+        "sources": {"total": healthy + attention + disabled, "healthy": healthy, "attention": attention, "disabled": disabled},
+        "ai_models": {
+            "gemini": bool(req.ctx.api_key("GEMINI_API_KEY")),
+            "openai": bool(req.ctx.api_key("OPENAI_API_KEY")),
+            "xai": bool(req.ctx.api_key("XAI_API_KEY")),
+        },
+        "logs": logs[:100],
+        "runs": runs,
+    }
+
+
 @route("/healthz", public=True)
 def healthz(req):
     return {"status": "ok"}
@@ -1073,18 +1142,38 @@ class SecurityHeaders:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
 
+        t0 = time.monotonic()
+        status_code = 500
+        path = scope.get("path", "")
+        method = scope.get("method", "GET")
+        client = scope.get("client")
+        ip = client[0] if client else ""
+
         async def wrapped(message):
+            nonlocal status_code
             if message["type"] == "http.response.start":
+                status_code = message.get("status", 200)
                 headers = message.setdefault("headers", [])
                 extra = {b"content-security-policy": self.CSP.encode(), b"x-content-type-options": b"nosniff",
                          b"x-frame-options": b"DENY", b"referrer-policy": b"no-referrer",
                          b"permissions-policy": b"geolocation=(), camera=(), microphone=()"}
-                if scope["path"].startswith(("/api/", "/feeds/")):
+                if path.startswith(("/api/", "/feeds/")):
                     extra[b"cache-control"] = b"no-store"
                 present = {k.lower() for k, _ in headers}
                 headers.extend((k, v) for k, v in extra.items() if k not in present)
             await send(message)
-        await self.app(scope, receive, wrapped)
+        try:
+            await self.app(scope, receive, wrapped)
+        finally:
+            if path.startswith(("/api/", "/feeds/", "/healthz", "/readyz", "/metrics")):
+                _API_LOGS.appendleft({
+                    "at": iso(),
+                    "method": method,
+                    "path": path,
+                    "status": status_code,
+                    "ms": round((time.monotonic() - t0) * 1000, 1),
+                    "ip": ip,
+                })
 
 
 def create_app(ctx=None, start_scheduler=True):

@@ -428,7 +428,11 @@ def build(ctx, kind, fmt, filters, layout="columns", user="", days=30, since=Non
         path = folder / f"{stem}.pdf"
         f = filters or {}
         inc = f.get("include_exploits", True) in (True, "true", "1", 1)
-        return path, mime["pdf"], build_advisory_pdf(path, ctx.db, industry=f.get("industry", ""), since=since, until=until, include_exploits=inc)
+        use_ai = f.get("use_ai", True) in (True, "true", "1", 1)
+        return path, mime["pdf"], build_advisory_pdf(
+            path, ctx.db, industry=f.get("industry", ""), since=since, until=until,
+            include_exploits=inc, ctx=ctx, ai_prompt=f.get("ai_prompt", ""), use_ai=use_ai,
+        )
     if kind == "range-report":
         path = folder / f"{stem}.xlsx"
         return path, mime["xlsx"], write_range_report(path, ctx.db, since, until, filters, user)

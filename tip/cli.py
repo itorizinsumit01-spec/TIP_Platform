@@ -11,7 +11,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="tip", description="Threat Intelligence Platform for the SOC")
     sub = parser.add_subparsers(dest="cmd", required=True)
     serve = sub.add_parser("serve", help="API + dashboard (+ collectors unless --no-collectors)")
-    serve.add_argument("--host", default=os.getenv("TIP_HOST", "10.236.146.19"))
+    serve.add_argument("--host", default=os.getenv("TIP_HOST", "0.0.0.0"))
     serve.add_argument("--port", type=int, default=int(os.getenv("TIP_PORT", "8004")))
     serve.add_argument("--no-collectors", action="store_true")
     sub.add_parser("worker", help="collectors and maintenance only (no web server)")
